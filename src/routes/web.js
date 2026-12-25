@@ -6,7 +6,7 @@ const path = require("path");
 const multer = require("multer");
 const QRCode = require("qrcode");
 const config = require("../config");
-const { get, all, run } = require("../db");
+const { get, all, run, transaction } = require("../db");
 const { ensureGame } = require("../services/gameState");
 const { ensureExtendedGameSchema } = require("../services/schemaGuard");
 
@@ -82,16 +82,18 @@ function buildQuestionPayload(type, body, round = null) {
 
   if (type === "abcd") {
     const rawOptions = Array.isArray(body.options) ? body.options : [body.option1, body.option2, body.option3, body.option4];
-    const options = rawOptions.map((value) => String(value || "").trim()).filter(Boolean);
+    const entered = rawOptions.map((value) => String(value || "").trim());
+    const options = entered.filter(Boolean);
 
     if (options.length < 2) {
-      return { error: "Для типа abcd заполните минимум 2 варианта ответа" };
+      return { error: "Заполните минимум 2 варианта ответа" };
     }
 
-    const correct = Number(body.correct ?? body.correctIndex);
-    if (!Number.isInteger(correct) || correct < 0 || correct >= options.length) {
-      return { error: "Для типа abcd выберите правильный ответ" };
+    const selected = Number(body.correct ?? body.correctIndex);
+    if (!Number.isInteger(selected) || !entered[selected]) {
+      return { error: "Выберите заполненный вариант как правильный ответ" };
     }
+    const correct = entered.slice(0, selected).filter(Boolean).length;
 
     return { payload: { ...common, options, correct } };
   }
@@ -532,17 +534,21 @@ router.post("/admin/games/:id/questions/:questionId/edit", requireAdmin, async (
 });
 
 router.post("/admin/games/:id/questions/:questionId/compact-edit", requireAdmin, async (req, res) => {
+  const wantsJson = req.is("application/json");
+  const fail = (status, error) => wantsJson
+    ? res.status(status).json({ error })
+    : res.status(status).render("error", { message: error });
   const game = await get("SELECT * FROM games WHERE id = ?", [req.params.id]);
-  if (!game) return res.status(404).render("error", { message: "Игра не найдена" });
+  if (!game) return fail(404, "Игра не найдена");
   const question = await get("SELECT * FROM questions WHERE id = ? AND game_id = ?", [req.params.questionId, game.id]);
-  if (!question) return res.status(404).render("error", { message: "Вопрос не найден" });
+  if (!question) return fail(404, "Вопрос не найден");
 
   const title = String(req.body.title || "").trim().slice(0, 200);
   const points = Number(req.body.points || 100);
-  if (!title) return res.status(400).render("error", { message: "Введите заголовок вопроса" });
+  if (!title) return fail(400, "Введите заголовок вопроса");
 
   const { payload, error } = buildQuestionPayload(question.type, req.body, await get("SELECT * FROM rounds WHERE id = ?", [question.round_id]));
-  if (error) return res.status(400).render("error", { message: error });
+  if (error) return fail(400, error);
 
   await run("UPDATE questions SET title = ?, payload_json = ?, points = ? WHERE id = ? AND game_id = ?", [
     title,
@@ -552,6 +558,7 @@ router.post("/admin/games/:id/questions/:questionId/compact-edit", requireAdmin,
     game.id,
   ]);
 
+  if (wantsJson) return res.json({ ok: true });
   res.redirect(`/admin/games/${game.id}/build`);
 });
 
@@ -671,6 +678,73 @@ router.post("/admin/games/:id/rounds/:roundId/update", requireAdmin, async (req,
   ]);
 
   res.redirect(`/admin/games/${game.id}/build`);
+});
+
+router.post("/admin/games/:id/rounds/:roundId/save", requireAdmin, async (req, res, next) => {
+  try {
+    const { id: gameId, roundId } = req.params;
+    const round = await get("SELECT * FROM rounds WHERE id = ? AND game_id = ?", [roundId, gameId]);
+    if (!round) return res.status(404).json({ error: "Раунд не найден" });
+
+    const roundForm = req.body.settings || {};
+    const name = String(roundForm.name || "").trim().slice(0, 120);
+    const questionType = String(roundForm.questionType || "").trim();
+    if (!name) return res.status(400).json({ error: "Введите название раунда" });
+    if (!["abcd", "text", "quiz", "number", "buzz"].includes(questionType)) {
+      return res.status(400).json({ error: "Выберите корректный тип вопросов раунда" });
+    }
+
+    const settingsJson = JSON.stringify(parseRoundSettings(roundForm));
+    const existing = await all("SELECT id, type FROM questions WHERE round_id = ? AND game_id = ?", [roundId, gameId]);
+    const types = new Map(existing.map(({ id, type }) => [id, type]));
+    const edits = Array.isArray(req.body.edits) ? req.body.edits : [];
+    const validated = [];
+    for (const form of [...edits, ...(req.body.draft ? [req.body.draft] : [])]) {
+      const id = form === req.body.draft ? null : Number(form.id);
+      const type = id === null ? String(form.type || "").trim() : types.get(id);
+      if (!type) return res.status(400).json({ error: "Вопрос не найден в этом раунде" });
+      const title = String(form.title || "").trim().slice(0, 200);
+      if (!title) return res.status(400).json({ error: "Введите текст вопроса" });
+      const { payload, error } = buildQuestionPayload(type, form, { settings_json: settingsJson });
+      if (error) return res.status(400).json({ error: `${title}: ${error}` });
+      const points = Number(form.points);
+      validated.push({ id, type, title, payload, points: Number.isFinite(points) && points > 0 ? points : 100 });
+    }
+
+    let addedQuestion;
+    await transaction(async (execute) => {
+      const saved = await execute("UPDATE rounds SET name = ?, question_type = ?, settings_json = ? WHERE id = ? AND game_id = ?", [
+        name, questionType, settingsJson, roundId, gameId,
+      ]);
+      if (!saved.changes) throw new Error("Раунд был удалён. Обновите страницу.");
+      for (const question of validated) {
+        const { id, type, title, payload, points } = question;
+        if (id === null) {
+          const result = await execute(
+            `INSERT INTO questions (game_id, round_id, type, title, payload_json, points, sort_order)
+             SELECT ?, ?, ?, ?, ?, ?, COALESCE(MAX(sort_order), 0) + 1
+             FROM questions WHERE game_id = ? AND round_id = ?`,
+            [gameId, roundId, type, title, JSON.stringify(payload), points, gameId, roundId]
+          );
+          addedQuestion = { ...question, id: result.lastID };
+        } else {
+          const savedQuestion = await execute(
+            "UPDATE questions SET title = ?, payload_json = ?, points = ? WHERE id = ? AND game_id = ? AND round_id = ? AND type = ?",
+            [title, JSON.stringify(payload), points, id, gameId, roundId, type]
+          );
+          if (!savedQuestion.changes) throw new Error("Вопрос изменился. Обновите страницу.");
+        }
+      }
+    });
+
+    if (!addedQuestion) return res.json({ ok: true, name });
+    const questionIndex = existing.length;
+    return res.render("partials/admin-question-card", { game: { id: gameId }, question: addedQuestion, questionIndex }, (err, cardHtml) => {
+      return res.json({ ok: true, name, cardHtml: err ? null : cardHtml, added: true });
+    });
+  } catch (error) {
+    return next(error);
+  }
 });
 
 router.post("/admin/games/:id/rounds/:roundId/delete", requireAdmin, async (req, res) => {
