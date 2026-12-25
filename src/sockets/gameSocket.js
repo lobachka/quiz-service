@@ -106,7 +106,7 @@ function emitCurrentQuestion(socket, gameCode) {
     type: liveGame.currentQuestion.type,
     title: liveGame.currentQuestion.title,
     payload: getQuestionDisplayPayload(liveGame.currentQuestion),
-    audioStarted: liveGame.questionAudioStarted,
+    mediaStarted: liveGame.questionMediaStarted,
     status: liveGame.currentQuestionStatus,
     timerEndsAt: liveGame.timerEndsAt,
   });
@@ -153,17 +153,18 @@ function registerGameSocket(io) {
       socket.emit("screen:joined", { ok: true });
     });
 
-    socket.on("question:audio:playing", ({ gameCode, questionId } = {}) => {
+    socket.on("question:media:playing", ({ gameCode, questionId } = {}) => {
       if (!socket.rooms.has(`screen:${gameCode}`)) return;
       const liveGame = ensureGame(gameCode);
       if (liveGame.currentQuestionStatus !== "active" || liveGame.currentQuestion?.id !== questionId
-        || liveGame.questionAudioStarted || liveGame.timerEndsAt) return;
+        || liveGame.questionMediaStarted || liveGame.timerEndsAt) return;
       const payload = liveGame.currentQuestion.payload || {};
-      const audioUrl = payload.audioQuestionUrl || (payload.mediaType === "audio" && payload.mediaUrl);
-      if (!audioUrl || payload.videoQuestionUrl) return;
+      const hasMedia = payload.audioQuestionUrl || payload.videoQuestionUrl
+        || (["audio", "video"].includes(payload.mediaType) && payload.mediaUrl);
+      if (!hasMedia) return;
 
-      liveGame.questionAudioStarted = true;
-      io.to(`game:${gameCode}`).emit("question:audio:playing", { questionId });
+      liveGame.questionMediaStarted = true;
+      io.to(`game:${gameCode}`).emit("question:media:playing", { questionId });
     });
 
     socket.on("question:media:ended", async ({ gameCode, questionId, role, mediaType }) => {

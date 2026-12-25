@@ -53,7 +53,7 @@
       isTimerExpired = false;
       activeTimerDurationMs = Number(question.payload && question.payload.timeLimitSec ? question.payload.timeLimitSec * 1000 : 0);
       waitingForQuestionMedia = question.status === 'active' && hasQuestionMedia(question.payload)
-        && !question.audioStarted && !question.timerEndsAt;
+        && !question.mediaStarted && !question.timerEndsAt;
       renderQuestion(question);
     });
 
@@ -80,7 +80,7 @@
       root.querySelectorAll('button, input').forEach((element) => { element.disabled = false; });
     }
 
-    socket.on('question:audio:playing', ({ questionId }) => {
+    socket.on('question:media:playing', ({ questionId }) => {
       if (currentQuestion?.id === questionId) unlockMediaQuestionInputs();
     });
 
