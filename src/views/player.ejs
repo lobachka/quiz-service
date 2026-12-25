@@ -57,14 +57,23 @@
     });
 
     socket.on('question:closed', ({ questionId }) => {
-      if (currentQuestion && currentQuestion.id === questionId) {
-        currentQuestion.status = 'closed';
-      }
+      if (currentQuestion?.id !== questionId) return;
+      currentQuestion.status = 'closed';
       lockInputs();
       stopTimer();
     });
 
+    socket.on('question:hidden', ({ questionId }) => {
+      if (currentQuestion?.id !== questionId) return;
+      currentQuestion = null;
+      stopTimer();
+      root.replaceChildren();
+      answerResultBox.style.display = 'none';
+      questionTitle.textContent = 'Ожидание следующего вопроса…';
+    });
+
     socket.on('question:timer', ({ timerEndsAt, durationMs }) => {
+      if (!currentQuestion) return;
       if (durationMs) activeTimerDurationMs = Number(durationMs);
       if (currentQuestion && shouldHideQuestionText && timerEndsAt) {
         currentQuestion.timerEndsAt = timerEndsAt;
@@ -74,7 +83,8 @@
       startTimer(timerEndsAt || null, activeTimerDurationMs);
     });
 
-    socket.on('question:answer', ({ type, payload }) => {
+    socket.on('question:answer', ({ questionId, type, payload }) => {
+      if (currentQuestion?.id !== questionId) return;
       answerResultBox.style.display = 'block';
       answerResultBox.classList.remove('answer-result-highlight');
       answerResultBox.innerText = 'Смотри ответ на экране';
@@ -100,7 +110,7 @@
 
     socket.on('answer:result', ({ questionId, scoreDelta, reveal, pendingReveal }) => {
       answeredQuestionIds.add(questionId);
-      if (pendingReveal) return;
+      if (pendingReveal || currentQuestion?.id !== questionId) return;
       answerResultBox.innerHTML = '';
       answerResultBox.classList.remove('answer-result-highlight');
       if (reveal && scoreDelta !== 0) {
@@ -193,7 +203,7 @@
     }
     function canSubmit(question) {
       if (!question || question.status !== 'active') return false;
-      return !answeredQuestionIds.has(question.id);
+      return !shouldHideQuestionText && !answeredQuestionIds.has(question.id);
     }
 
     function renderQuestionImage(payload) {
@@ -217,21 +227,10 @@
       root.innerHTML = '';
       answerResultBox.style.display = 'none';
       answerResultBox.innerHTML = '';
-      const hideTextNow = shouldHideQuestionText && question && !question.timerEndsAt;
-      const hideForVideoNow = hideTextNow && hasQuestionVideo(question.payload);
-      questionTitle.innerText = hideForVideoNow ? 'Смотри вопрос на экране' : (question.title || 'Вопрос');
+      questionTitle.textContent = question.title || 'Вопрос';
       startTimer(question.timerEndsAt, activeTimerDurationMs);
       renderQuestionImage(question.payload);
-      if (hideTextNow) {
-        if (hideForVideoNow) {
-          const notice = document.createElement('div');
-          notice.className = 'notice';
-          notice.innerText = 'Смотри вопрос на экране';
-          root.appendChild(notice);
-        }
-        lockInputs();
-        return;
-      }
+      if (shouldHideQuestionText && !hasQuestionVideo(question.payload)) return;
 
       const submitAllowed = canSubmit(question);
 

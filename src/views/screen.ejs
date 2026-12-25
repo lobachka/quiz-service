@@ -110,8 +110,8 @@
       stopMediaPlayback();
       showTimerControls();
       renderQuestion(question);
-      playQuestionMediaIfNeeded(question);
-      pendingTimerAfterMedia = Boolean(hasQuestionMedia(question.payload) && !question.timerEndsAt);
+      pendingTimerAfterMedia = Boolean(question.status === 'active' && hasQuestionMedia(question.payload) && !question.timerEndsAt);
+      if (pendingTimerAfterMedia) playQuestionMediaIfNeeded(question);
       activeTimerDurationMs = Number(question.payload && question.payload.timeLimitSec ? question.payload.timeLimitSec * 1000 : 0);
       if (pendingTimerAfterMedia) {
         stopTimer();
@@ -171,6 +171,18 @@
       pendingTimerAfterMedia = false;
     });
 
+    socket.on('question:hidden', ({ questionId }) => {
+      if (currentQuestionState?.id !== questionId) return;
+      currentQuestionState = null;
+      pendingTimerAfterMedia = false;
+      stopTimer();
+      stopMediaPlayback();
+      hideTimerControls();
+      answerBox.style.display = 'none';
+      delete contentEl.dataset.questionId;
+      contentEl.replaceChildren();
+    });
+
     socket.on('round:show', ({ roundNumber, name, description }) => {
       stopTimer();
       stopMediaPlayback();
@@ -185,11 +197,11 @@
     });
 
     socket.on('question:timer', ({ timerEndsAt, durationMs }) => {
+      if (!currentQuestionState) return;
       if (durationMs) activeTimerDurationMs = Number(durationMs);
-      if (currentQuestionState && hasQuestionMedia(currentQuestionState.payload) && !currentQuestionState.timerEndsAt && timerEndsAt) {
-        currentQuestionState.timerEndsAt = timerEndsAt;
-        renderQuestion(currentQuestionState);
-      }
+      const wasWaitingForAudio = shouldHideQuestionText(currentQuestionState);
+      currentQuestionState.timerEndsAt = timerEndsAt;
+      if (wasWaitingForAudio && timerEndsAt) renderQuestion(currentQuestionState);
       startTimer(timerEndsAt || null, activeTimerDurationMs);
     });
 
@@ -308,27 +320,17 @@
       contentEl.dataset.questionId = String(question.id || '');
       renderQuestionImage(question.payload);
 
+      if (!shouldHideQuestionText(question)) {
+        const title = document.createElement('h2');
+        title.className = 'screen-question-title';
+        title.textContent = question.title;
+        contentEl.appendChild(title);
+      }
+
       const mediaSlot = document.createElement('div');
       mediaSlot.className = 'question-media-slot';
       contentEl.appendChild(mediaSlot);
-
-      const shouldHideTextUntilTimer = hasQuestionMedia(question.payload) && !question.timerEndsAt;
-      if (!shouldHideTextUntilTimer) {
-        const title = document.createElement('h2');
-        title.className = 'screen-question-title';
-        title.innerText = question.title;
-        contentEl.appendChild(title);
-      } else {
-        return;
-      }
-
-      if (shouldHideTextUntilTimer) {
-        const notice = document.createElement('div');
-        notice.className = 'notice';
-        notice.innerText = 'Текст вопроса появится после запуска таймера';
-        contentEl.appendChild(notice);
-        return;
-      }
+      if (shouldHideQuestionText(question)) return;
 
       if (question.type === 'abcd' && question.payload && Array.isArray(question.payload.options)) {
         const optionsGrid = document.createElement('div');
@@ -344,9 +346,10 @@
 
         contentEl.appendChild(optionsGrid);
       } else if (question.type === 'buzz') {
-        contentEl.innerHTML += '<div class="big-label">Кто быстрее нажмет первым?</div>';
-      } else {
-        
+        const label = document.createElement('div');
+        label.className = 'big-label';
+        label.textContent = 'Кто быстрее нажмет первым?';
+        contentEl.appendChild(label);
       }
     }
 
@@ -444,6 +447,13 @@
       if (legacyMediaUrl && legacyMediaType) {
         startMediaPlayback(legacyMediaType, legacyMediaUrl, 'question', question.id);
       }
+    }
+
+    function shouldHideQuestionText(question) {
+      const payload = question.payload || {};
+      const hasVideo = Boolean(String(payload.videoQuestionUrl || '').trim()
+        || (payload.mediaType === 'video' && String(payload.mediaUrl || '').trim()));
+      return question.status === 'active' && !question.timerEndsAt && !hasVideo && hasQuestionMedia(payload);
     }
 
     function hasQuestionMedia(payload) {
