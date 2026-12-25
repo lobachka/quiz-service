@@ -302,6 +302,19 @@ textarea {
   max-height: 46vh;
 }
 
+.screen-media-player [hidden] {
+  display: none;
+}
+
+.screen-media-player audio {
+  width: min(100%, 520px);
+}
+
+.screen-media-player .notice {
+  margin: 8px auto 0;
+  width: fit-content;
+}
+
 .round-only {
   text-align: center;
 }
