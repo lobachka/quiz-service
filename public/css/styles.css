@@ -302,6 +302,15 @@ textarea {
   max-height: 46vh;
 }
 
+.screen-sound-setup {
+  align-content: center;
+  text-align: center;
+}
+
+.screen-sound-setup .error[hidden] {
+  display: none;
+}
+
 .screen-media-player [hidden],
 video.question-media[hidden] {
   display: none;
@@ -463,6 +472,11 @@ details > summary {
 }
 
 .build-round-header.compact,
+.question-order-buttons {
+  display: flex;
+  gap: 4px;
+}
+
 .build-question-header.compact {
   margin-bottom: 4px;
 }
