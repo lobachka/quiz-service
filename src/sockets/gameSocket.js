@@ -1,6 +1,6 @@
 const { run, get, all } = require("../db");
 const { ensureGame } = require("../services/gameState");
-const { evaluateAnswer } = require("../services/answerEvaluator");
+const { evaluateAnswer, scoreAnswer } = require("../services/answerEvaluator");
 
 async function getLeaderboard(gameId) {
   const rows = await runLeaderboardQuery(gameId);
@@ -233,7 +233,9 @@ function registerGameSocket(io) {
       if (!socket.data.playerId || socket.data.playerId !== playerId) return;
       if (socket.data.gameCode !== gameCode) return;
 
-      const answerKey = `${liveGame.currentQuestion.id}:${playerId}`;
+      const question = liveGame.currentQuestion;
+      const sessionId = liveGame.currentSessionId;
+      const answerKey = `${question.id}:${playerId}`;
       if (liveGame.answers.has(answerKey)) {
         socket.emit("answer:rejected", { reason: "already_answered", message: "Повторный ответ невозможен" });
         return;
@@ -246,14 +248,14 @@ function registerGameSocket(io) {
         return;
       }
 
-      const result = evaluateAnswer(liveGame.currentQuestion, answer);
+      const result = evaluateAnswer(question, answer);
       liveGame.answers.set(answerKey, {
         answer,
         isCorrect: result.isCorrect,
         scoreDelta: result.scoreDelta,
       });
 
-      if (result.scoreDelta > 0) {
+      if (result.scoreDelta !== 0) {
         await run("UPDATE players SET score = score + ? WHERE id = ? AND game_id = ?", [
           result.scoreDelta,
           playerId,
@@ -267,8 +269,8 @@ function registerGameSocket(io) {
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
         [
           game.id,
-          liveGame.currentSessionId,
-          liveGame.currentQuestion.id,
+          sessionId,
+          question.id,
           playerId,
           JSON.stringify(answer || {}),
           result.isCorrect ? 1 : 0,
@@ -279,12 +281,12 @@ function registerGameSocket(io) {
       io.to(`host:${gameCode}`).emit("answer:received", {
         playerId,
         answer,
-        questionId: liveGame.currentQuestion.id,
+        questionId: question.id,
         isCorrect: result.isCorrect,
         scoreDelta: result.scoreDelta,
       });
       io.to(`player:${playerId}`).emit("answer:result", {
-        questionId: liveGame.currentQuestion.id,
+        questionId: question.id,
         isCorrect: result.isCorrect,
         scoreDelta: 0,
         pendingReveal: true,
@@ -307,6 +309,9 @@ function registerGameSocket(io) {
       if (!socket.data.playerId || socket.data.playerId !== playerId) return;
       if (socket.data.gameCode !== gameCode) return;
 
+      const question = liveGame.currentQuestion;
+      const sessionId = liveGame.currentSessionId;
+      const scoreDelta = scoreAnswer(question, true);
       liveGame.buzzWinnerPlayerId = playerId;
 
       const game = await get("SELECT id FROM games WHERE code = ?", [gameCode]);
@@ -315,18 +320,19 @@ function registerGameSocket(io) {
         return;
       }
 
-      const answerKey = `${liveGame.currentQuestion.id}:${playerId}`;
-      liveGame.answers.set(answerKey, { answer: { buzz: true }, isCorrect: true, scoreDelta: 100 });
+      const answerKey = `${question.id}:${playerId}`;
+      liveGame.answers.set(answerKey, { answer: { buzz: true }, isCorrect: true, scoreDelta });
 
-      await run("UPDATE players SET score = score + 100 WHERE id = ? AND game_id = ?", [
+      await run("UPDATE players SET score = score + ? WHERE id = ? AND game_id = ?", [
+        scoreDelta,
         playerId,
         game.id,
       ]);
       await run(
         `INSERT INTO player_answers
           (game_id, session_id, question_id, player_id, answer_json, is_correct, score_delta)
-         VALUES (?, ?, ?, ?, ?, 1, 100)`,
-        [game.id, liveGame.currentSessionId, liveGame.currentQuestion.id, playerId, JSON.stringify({ buzz: true })]
+         VALUES (?, ?, ?, ?, ?, 1, ?)`,
+        [game.id, sessionId, question.id, playerId, JSON.stringify({ buzz: true }), scoreDelta]
       );
 
       io.to(`game:${gameCode}`).emit("buzz:winner", {
@@ -335,12 +341,12 @@ function registerGameSocket(io) {
       io.to(`host:${gameCode}`).emit("answer:received", {
         playerId,
         answer: { buzz: true },
-        questionId: liveGame.currentQuestion.id,
+        questionId: question.id,
         isCorrect: true,
-        scoreDelta: 100,
+        scoreDelta,
       });
       io.to(`player:${playerId}`).emit("answer:result", {
-        questionId: liveGame.currentQuestion.id,
+        questionId: question.id,
         isCorrect: true,
         scoreDelta: 0,
         pendingReveal: true,

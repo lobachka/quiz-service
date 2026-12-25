@@ -2,6 +2,12 @@ function normalizeText(value) {
   return String(value || "").trim().toLowerCase();
 }
 
+function scoreAnswer(question, isCorrect) {
+  const points = Number(question.points) || 100;
+  if (isCorrect) return points;
+  return question.deductWrongAnswerPoints ? -points : 0;
+}
+
 function evaluateAnswer(question, answer) {
   if (!question || !question.type || !question.payload) {
     return { isCorrect: false, scoreDelta: 0 };
@@ -11,21 +17,21 @@ function evaluateAnswer(question, answer) {
     const selectedIndex = Number(answer && answer.optionIndex);
     const correct = Number(question.payload.correct);
     const isCorrect = Number.isInteger(selectedIndex) && selectedIndex === correct;
-    return { isCorrect, scoreDelta: isCorrect ? 100 : 0 };
+    return { isCorrect, scoreDelta: scoreAnswer(question, isCorrect) };
   }
 
   if (question.type === "text" || question.type === "quiz") {
     const userText = normalizeText(answer && answer.text);
     const correctText = normalizeText(question.payload.correctAnswer || question.payload.correctText);
     const isCorrect = Boolean(userText) && userText === correctText;
-    return { isCorrect, scoreDelta: isCorrect ? 100 : 0 };
+    return { isCorrect, scoreDelta: scoreAnswer(question, isCorrect) };
   }
 
   if (question.type === "number") {
     const userNumber = Number(answer && answer.number);
     const correctNumber = Number(question.payload.correctNumber);
     const isCorrect = Number.isFinite(userNumber) && userNumber === correctNumber;
-    return { isCorrect, scoreDelta: isCorrect ? 100 : 0 };
+    return { isCorrect, scoreDelta: scoreAnswer(question, isCorrect) };
   }
 
   return { isCorrect: false, scoreDelta: 0 };
@@ -47,4 +53,5 @@ module.exports = {
   evaluateAnswer,
   getCorrectAnswerText,
   normalizeText,
+  scoreAnswer,
 };
