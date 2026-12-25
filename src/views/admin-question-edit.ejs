@@ -17,7 +17,7 @@
     </select>
 
     <label>Заголовок</label>
-    <input type="text" name="title" maxlength="200" value="<%= question.title %>" required />
+    <textarea class="question-title-editor" name="title" rows="4" maxlength="200" required><%= question.title %></textarea>
 
     <label>payload_json</label>
     <textarea name="payload_json" rows="12" required><%= payloadText %></textarea>
