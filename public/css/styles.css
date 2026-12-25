@@ -298,6 +298,10 @@ textarea {
   margin-bottom: 12px;
 }
 
+.question-media-slot video.question-media:not(.answer-video-overlay) {
+  max-height: 46vh;
+}
+
 .round-only {
   text-align: center;
 }

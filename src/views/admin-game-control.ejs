@@ -302,7 +302,12 @@
         await post('/api/admin/games/<%= game.id %>/reveal-answer');
       };
       tile.querySelector('.close-question').onclick = async () => {
-        await post('/api/admin/games/<%= game.id %>/close-question');
+        const data = await post('/api/admin/games/<%= game.id %>/close-question', { questionId });
+        if (data.error) {
+          alert(data.error);
+          return;
+        }
+        markQuestionHidden(questionId);
       };
       tile.querySelectorAll('.answer-override').forEach((checkbox) => {
         checkbox.onchange = async () => {
@@ -368,6 +373,15 @@
     renderQuestionRibbon();
     document.getElementById('question-tile-' + question.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
+
+  function markQuestionHidden(questionId) {
+    if (activeQuestionId !== questionId) return;
+    playedQuestionIds.add(questionId);
+    activeQuestionId = null;
+    renderQuestionRibbon();
+  }
+
+  socket.on('question:hidden', ({ questionId }) => markQuestionHidden(questionId));
 
   socket.on('question:status', ({ questionId, status }) => {
     if (status === 'closed' && activeQuestionId === questionId) {

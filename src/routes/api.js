@@ -433,8 +433,18 @@ router.post("/admin/games/:id/close-question", requireAdmin, async (req, res) =>
   const game = await get("SELECT * FROM games WHERE id = ?", [req.params.id]);
   if (!game) return res.status(404).json({ error: "Game not found" });
 
-  const closed = closeCurrentQuestion(req.app.get("io"), game.code, "host");
-  res.json({ ok: true, closed });
+  const liveGame = ensureGame(game.code);
+  const questionId = liveGame.currentQuestion?.id;
+  if (!questionId) return res.json({ ok: true, closed: false });
+  if (req.body?.questionId && Number(req.body.questionId) !== questionId) {
+    return res.status(409).json({ error: "На экране уже другой вопрос" });
+  }
+
+  const io = req.app.get("io");
+  closeCurrentQuestion(io, game.code, "host");
+  liveGame.currentQuestion = null;
+  io.to(`game:${game.code}`).emit("question:hidden", { questionId });
+  return res.json({ ok: true, closed: true });
 });
 
 router.post("/admin/games/:id/finish", requireAdmin, async (req, res) => {
