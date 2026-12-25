@@ -472,6 +472,10 @@ details > summary {
   margin-bottom: 10px;
 }
 
+.round-add-inline[hidden] {
+  display: none;
+}
+
 .round-add-inline input {
   flex: 1;
   min-width: 200px;
@@ -510,6 +514,11 @@ details > summary {
 .compact-form select,
 .compact-form textarea {
   margin-bottom: 4px;
+}
+
+.question-title-editor {
+  font: inherit;
+  resize: vertical;
 }
 
 .question-add-sticky {
