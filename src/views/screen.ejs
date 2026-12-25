@@ -21,6 +21,7 @@
       <div class="qr-layout">
         <div class="qr-main">
           <h2>Подключение игроков</h2>
+          <p id="screen-sound-hint" class="muted">Перед игрой нажмите в любом месте общего экрана, чтобы разрешить звук.</p>
           <img src="<%= qrDataUrl %>" alt="QR code" class="qr" />
           <p>Код: <code><%= game.code %></code></p>
           <p><a href="<%= qrUrl %>"><%= qrUrl %></a></p>
@@ -69,7 +70,15 @@
     let latestDetailedLeaderboard = [];
     let latestRounds = [];
     let activeTimerDurationMs = 0;
-    let activeMediaElement = null;
+    const media = document.createElement('video');
+    media.playsInline = true;
+    media.preload = 'auto';
+    media.hidden = true;
+    document.body.appendChild(media);
+    const soundHint = document.getElementById('screen-sound-hint');
+    let retryAutoplay = null;
+    let soundReady = false;
+    let preparingSound = false;
     let activeMediaPanel = null;
     let currentQuestionState = null;
     let pendingTimerAfterMedia = false;
@@ -79,7 +88,32 @@
       document.documentElement.requestFullscreen().catch(() => {});
     }
     window.addEventListener('load', enableFullscreen);
+    document.addEventListener('click', prepareScreenSound);
     document.addEventListener('click', enableFullscreen, { once: true });
+
+    function markSoundReady() {
+      soundReady = true;
+      soundHint.hidden = true;
+    }
+
+    function prepareScreenSound() {
+      if (retryAutoplay) {
+        retryAutoplay();
+        return;
+      }
+      if (activeMediaPanel || soundReady || preparingSound) return;
+
+      // Some browsers grant autoplay to a media element instead of the whole page.
+      preparingSound = true;
+      media.src = 'data:audio/wav;base64,UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==';
+      media.play().then(markSoundReady).catch(() => {}).finally(() => {
+        preparingSound = false;
+        if (activeMediaPanel) return;
+        media.pause();
+        media.removeAttribute('src');
+        media.load();
+      });
+    }
 
     socket.emit('screen:join', { gameCode: game.code });
 
@@ -351,12 +385,16 @@
     }
 
     function stopMediaPlayback() {
-      if (!activeMediaElement) return;
-      const media = activeMediaElement;
-      activeMediaElement = null;
+      retryAutoplay = null;
+      if (!activeMediaPanel) return;
+      media.onplaying = null;
+      media.onerror = null;
+      media.onended = null;
       media.pause();
       media.removeAttribute('src');
       media.load();
+      media.hidden = true;
+      document.body.appendChild(media);
       activeMediaPanel.remove();
       activeMediaPanel = null;
     }
@@ -366,19 +404,8 @@
 
       const panel = document.createElement('div');
       panel.className = 'screen-media-player';
-      const media = document.createElement(mediaType);
-      media.controls = true;
-      media.preload = 'auto';
-      if (mediaType === 'video') {
-        media.playsInline = true;
-        media.className = role === 'answer' ? 'question-media answer-video-overlay' : 'question-media';
-      }
-
-      const playButton = document.createElement('button');
-      playButton.type = 'button';
-      playButton.className = 'button';
-      playButton.textContent = mediaType === 'audio' ? 'Воспроизвести аудио со звуком' : 'Воспроизвести видео со звуком';
-      playButton.hidden = true;
+      media.className = role === 'answer' ? 'question-media answer-video-overlay' : 'question-media';
+      media.hidden = mediaType === 'audio';
 
       const status = document.createElement('p');
       status.className = 'notice';
@@ -386,8 +413,8 @@
       status.hidden = true;
 
       function showPlaybackError() {
-        if (activeMediaElement !== media) return;
-        playButton.hidden = true;
+        if (activeMediaPanel !== panel) return;
+        retryAutoplay = null;
         status.hidden = false;
         status.textContent = role === 'question'
           ? 'Не удалось воспроизвести файл. Ведущий может запустить таймер вручную.'
@@ -395,37 +422,36 @@
       }
 
       function playMedia() {
+        retryAutoplay = null;
         media.play().catch((error) => {
-          if (activeMediaElement !== media) return;
+          if (activeMediaPanel !== panel) return;
           if (error.name === 'NotAllowedError') {
-            status.textContent = 'Браузер заблокировал автозапуск. Нажмите кнопку на этом экране.';
+            status.textContent = 'Чтобы разрешить звук, один раз нажмите в любом месте общего экрана.';
             status.hidden = false;
-            playButton.hidden = false;
+            retryAutoplay = playMedia;
           } else if (error.name !== 'AbortError') {
             showPlaybackError();
           }
         });
       }
 
-      media.addEventListener('playing', () => {
-        playButton.hidden = true;
+      media.onplaying = () => {
+        markSoundReady();
         status.hidden = true;
-        if (role === 'question' && mediaType === 'audio' && activeMediaElement === media) {
+        if (role === 'question' && mediaType === 'audio') {
           socket.emit('question:audio:playing', { gameCode: game.code, questionId });
         }
-      });
-      media.addEventListener('error', showPlaybackError);
-      media.addEventListener('ended', () => {
-        if (activeMediaElement !== media || role !== 'question' || !pendingTimerAfterMedia) return;
+      };
+      media.onerror = showPlaybackError;
+      media.onended = () => {
+        if (role !== 'question' || !pendingTimerAfterMedia) return;
         pendingTimerAfterMedia = false;
         socket.emit('question:media:ended', { gameCode: game.code, questionId, role, mediaType });
-      });
-      playButton.addEventListener('click', playMedia);
-      panel.append(media, playButton, status);
+      };
+      panel.append(media, status);
       const mediaSlot = contentEl.querySelector('.question-media-slot') || contentEl;
       mediaSlot.appendChild(panel);
       activeMediaPanel = panel;
-      activeMediaElement = media;
       media.src = mediaUrl;
       playMedia();
     }
