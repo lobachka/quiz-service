@@ -2,7 +2,7 @@
 <% const correct = Number(question.payload.correct); %>
 <article class="build-question compact" data-question-id="<%= question.id %>" draggable="true">
   <div class="build-question-header compact">
-    <span><strong>Вопрос <%= questionIndex + 1 %></strong> — <%= question.title %> <span class="muted">(<%= question.points %>)</span></span>
+    <span><strong>Вопрос <%= questionIndex + 1 %></strong> — <span data-question-title><%= question.title %></span> <span class="muted" data-question-points>(<%= question.points %>)</span></span>
     <div class="row wrap">
       <button class="button button-outline icon-button" type="button" title="Перетащить">↕</button>
       <form method="post" action="/admin/games/<%= game.id %>/questions/<%= question.id %>/copy" style="display:inline">
@@ -26,7 +26,7 @@
             <% options.forEach((option, optionIndex) => { %>
               <div class="option-row" data-option-row draggable="true">
                 <label><input type="radio" name="correct" value="<%= optionIndex %>" <%= correct === optionIndex ? 'checked' : '' %> /> <%= String.fromCharCode(65 + optionIndex) %></label>
-                <input type="text" name="options" value="<%= option %>" required />
+                <input type="text" name="options" value="<%= option %>" />
                 <button type="button" class="button button-outline icon-button remove-option-btn" title="Удалить вариант">🗑</button>
                 <button type="button" class="button button-outline icon-button option-drag-handle" title="Перетащить вариант">☰</button>
               </div>

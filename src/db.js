@@ -7,9 +7,9 @@ fs.mkdirSync(path.dirname(config.dbPath), { recursive: true });
 
 const db = new sqlite3.Database(config.dbPath);
 
-function run(sql, params = []) {
+function run(sql, params = [], connection = db) {
   return new Promise((resolve, reject) => {
-    db.run(sql, params, function onRun(err) {
+    connection.run(sql, params, function onRun(err) {
       if (err) return reject(err);
       resolve(this);
     });
@@ -34,4 +34,22 @@ function all(sql, params = []) {
   });
 }
 
-module.exports = { db, run, get, all };
+async function transaction(work) {
+  const connection = new sqlite3.Database(config.dbPath);
+  const execute = (sql, params) => run(sql, params, connection);
+  try {
+    await execute("BEGIN IMMEDIATE");
+    try {
+      const result = await work(execute);
+      await execute("COMMIT");
+      return result;
+    } catch (error) {
+      await execute("ROLLBACK");
+      throw error;
+    }
+  } finally {
+    await new Promise((resolve, reject) => connection.close((error) => error ? reject(error) : resolve()));
+  }
+}
+
+module.exports = { db, run, get, all, transaction };

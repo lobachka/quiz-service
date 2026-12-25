@@ -42,7 +42,7 @@
         <div class="round-editor" data-round-editor>
           <details class="round-settings-details">
             <summary><strong>Настройки раунда</strong></summary>
-            <form method="post" action="/admin/games/<%= game.id %>/rounds/<%= round.id %>/update" class="round-edit-grid compact-form" id="round-settings-<%= round.id %>">
+            <form method="post" action="/admin/games/<%= game.id %>/rounds/<%= round.id %>/update" class="round-edit-grid compact-form" id="round-settings-<%= round.id %>" data-save-url="/admin/games/<%= game.id %>/rounds/<%= round.id %>/save">
               <label>Название раунда</label>
               <input type="text" name="name" maxlength="120" value="<%= round.name %>" required />
 
@@ -81,7 +81,7 @@
                 <label><input type="checkbox" name="excludeFromTotal" <%= round.settings.excludeFromTotal ? 'checked' : '' %> /> Не учитывать раунд в общем зачете</label>
               </div>
 
-              <button class="button button-outline" type="submit">Сохранить настройки раунда</button>
+              <button class="button button-outline" type="submit">Сохранить раунд</button>
             </form>
           </details>
 
@@ -131,6 +131,7 @@
               <button class="button" type="submit" form="round-settings-<%= round.id %>" data-round-save>Сохранить раунд</button>
               <button class="button button-outline round-close-btn" type="button" data-round-close>Закрыть</button>
             </div>
+            <p data-round-save-status role="status" hidden></p>
           </div>
 
         </div>
@@ -155,7 +156,7 @@
   async function postJson(url, body) {
     const response = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(body),
     });
     if (!response.ok) {
@@ -176,7 +177,7 @@
       const checked = Number(correctIndex) === index ? 'checked' : '';
       return '<div class="option-row" data-option-row draggable="true">' +
         '<label><input type="radio" name="correct" value="' + index + '" ' + checked + ' /> ' + label + '</label>' +
-        '<input type="text" name="options" value="' + escapeHtml(option) + '" required />' +
+        '<input type="text" name="options" value="' + escapeHtml(option) + '" />' +
         '<button type="button" class="button button-outline icon-button remove-option-btn" title="Удалить вариант">🗑</button>' +
         '<button type="button" class="button button-outline icon-button option-drag-handle" title="Перетащить вариант">☰</button>' +
       '</div>';
@@ -415,6 +416,125 @@
     });
   }
 
+  const savedQuestionForms = new WeakMap();
+
+  function readForm(form) {
+    const data = {};
+    new FormData(form).forEach((value, key) => {
+      if (key === 'options') (data.options ??= []).push(value);
+      else data[key] = value;
+    });
+    return data;
+  }
+
+  function hasDraftContent(data) {
+    return Object.entries(data).some(([name, value]) => {
+      if (name === 'options') return value.some((option) => option.trim());
+      return (['title', 'correctAnswer', 'correctNumber', 'hostComment'].includes(name) || name.endsWith('Url'))
+        && value.trim();
+    });
+  }
+
+  function showSaveStatus(roundCard, message, failed = false) {
+    const status = roundCard.querySelector('[data-round-save-status]');
+    status.hidden = false;
+    status.className = failed ? 'error' : 'success';
+    status.textContent = message;
+  }
+
+  function appendQuestionCard(roundCard, cardHtml) {
+    const list = roundCard.querySelector('.question-block-list');
+    const template = document.createElement('template');
+    template.innerHTML = cardHtml.trim();
+    const questionCard = template.content.firstElementChild;
+    list.querySelector('[data-empty-questions]')?.remove();
+    list.querySelector('.is-newly-added')?.classList.remove('is-newly-added');
+    questionCard.classList.add('is-newly-added');
+    list.appendChild(questionCard);
+    bindDnDForQuestion(questionCard, list, <%= game.id %>);
+    initQuestionEditForm(questionCard.querySelector('.question-edit-form'));
+  }
+
+  function initQuestionEditForm(form) {
+    initOptionsEditor(form);
+    wireAttachments(form);
+    savedQuestionForms.set(form, JSON.stringify(readForm(form)));
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const roundCard = form.closest('[data-round-card]');
+      const data = readForm(form);
+      form.inert = true;
+      form.dataset.saving = 'true';
+      try {
+        await postJson(form.action, data);
+        savedQuestionForms.set(form, JSON.stringify(data));
+        updateQuestionHeading(form, data);
+        showSaveStatus(roundCard, 'Вопрос сохранён.');
+      } catch (error) {
+        alert(error.message);
+      } finally {
+        form.inert = false;
+        delete form.dataset.saving;
+      }
+    });
+  }
+
+  function updateQuestionHeading(form, data) {
+    const card = form.closest('.build-question');
+    card.querySelector('[data-question-title]').textContent = data.title.trim();
+    card.querySelector('[data-question-points]').textContent = '(' + (Number(data.points) || 100) + ')';
+  }
+
+  async function saveRound(roundCard, settings) {
+    if (roundCard.querySelector('[aria-busy="true"], [data-saving]')) {
+      showSaveStatus(roundCard, 'Дождитесь завершения загрузки или сохранения.', true);
+      return;
+    }
+    const draftForm = roundCard.querySelector('.question-add-form');
+    const draft = readForm(draftForm);
+    const saveDraft = hasDraftContent(draft);
+    if (saveDraft && !draftForm.reportValidity()) return;
+
+    const editedForms = Array.from(roundCard.querySelectorAll('.question-edit-form')).filter((form) =>
+      savedQuestionForms.get(form) !== JSON.stringify(readForm(form))
+    );
+    for (const form of editedForms) {
+      if (!form.checkValidity()) {
+        form.closest('details').open = true;
+        form.reportValidity();
+        return;
+      }
+    }
+    const edits = editedForms.map((form) => ({ ...readForm(form), id: form.closest('.build-question').dataset.questionId }));
+    const editor = roundCard.querySelector('[data-round-editor]');
+    editor.inert = true;
+    try {
+      const result = await postJson(settings.dataset.saveUrl, {
+        settings: readForm(settings),
+        edits,
+        draft: saveDraft ? draft : null,
+      });
+      roundCard.querySelector('.modern-round-header strong').textContent = result.name;
+      editedForms.forEach((form, index) => {
+        savedQuestionForms.set(form, JSON.stringify(readForm(form)));
+        updateQuestionHeading(form, edits[index]);
+      });
+      if (result.added) {
+        resetQuestionDraftForm(draftForm);
+        draftForm.elements.type.value = draft.type;
+        draftForm.elements.type.dispatchEvent(new Event('change'));
+        if (result.cardHtml) appendQuestionCard(roundCard, result.cardHtml);
+      }
+      showSaveStatus(roundCard, result.added && !result.cardHtml
+        ? 'Раунд сохранён. Обновите страницу, чтобы увидеть новый вопрос.'
+        : 'Раунд сохранён.');
+    } catch (error) {
+      showSaveStatus(roundCard, error.message, true);
+    } finally {
+      editor.inert = false;
+    }
+  }
+
   function enableCompactAddQuestion() {
     document.querySelectorAll('.question-add-form').forEach((form) => {
       form.classList.add('is-current');
@@ -436,39 +556,19 @@
         const activeElement = document.activeElement;
         const activeName = activeElement && activeElement.name ? activeElement.name : null;
 
-        const formData = new FormData(form);
-        const payload = {};
-        formData.forEach((value, key) => {
-          if (payload[key] === undefined) payload[key] = value;
-          else if (Array.isArray(payload[key])) payload[key].push(value);
-          else payload[key] = [payload[key], value];
-        });
-
+        const payload = readForm(form);
         const roundCard = form.closest('.build-round');
         const addButton = form.querySelector('button[type="submit"]');
         const saveButtons = roundCard.querySelectorAll('[data-round-save], .round-edit-grid button[type="submit"]');
         if (addButton.disabled) return;
         addButton.disabled = true;
+        form.dataset.saving = 'true';
         const attachmentButtons = form.querySelectorAll('[data-attachment-add], [data-attachment-remove]');
         attachmentButtons.forEach((button) => { button.disabled = true; });
         saveButtons.forEach((button) => { button.disabled = true; });
         try {
           const data = await postJson(form.action, payload);
-          const list = roundCard.querySelector('.question-block-list');
-          list.querySelector('[data-empty-questions]')?.remove();
-
-          const template = document.createElement('template');
-          template.innerHTML = data.cardHtml.trim();
-          const questionCard = template.content.firstElementChild;
-          list.querySelectorAll('.build-question.is-newly-added').forEach((item) => item.classList.remove('is-newly-added'));
-          questionCard.classList.add('is-newly-added');
-          list.appendChild(questionCard);
-          bindDnDForQuestion(questionCard, list, <%= game.id %>);
-          const editForm = questionCard.querySelector('.question-edit-form');
-          if (editForm) {
-            initOptionsEditor(editForm);
-            wireAttachments(editForm);
-          }
+          appendQuestionCard(roundCard, data.cardHtml);
 
           if (activeName) {
             const sameField = form.querySelector('[name="' + activeName + '"]');
@@ -486,6 +586,7 @@
           alert(error.message || 'Ошибка добавления вопроса');
         } finally {
           addButton.disabled = false;
+          delete form.dataset.saving;
           attachmentButtons.forEach((button) => { button.disabled = false; });
           saveButtons.forEach((button) => { button.disabled = false; });
         }
@@ -503,6 +604,10 @@
       roundCard.querySelector('[data-round-edit]')?.addEventListener('click', () => toggleRoundCard(roundCard, true));
       const settings = roundCard.querySelector('.round-settings-details');
       settings.addEventListener('invalid', () => { settings.open = true; }, true);
+      settings.querySelector('form').addEventListener('submit', (event) => {
+        event.preventDefault();
+        saveRound(roundCard, event.currentTarget);
+      });
       roundCard.querySelector('[data-round-close]')?.addEventListener('click', () => {
         toggleRoundCard(roundCard, false);
       });
@@ -517,10 +622,7 @@
     }
   }
 
-  document.querySelectorAll('.question-edit-form').forEach((form) => {
-    initOptionsEditor(form);
-    wireAttachments(form);
-  });
+  document.querySelectorAll('.question-edit-form').forEach(initQuestionEditForm);
 
   initRoundCardActions();
   enableRoundDnD();
