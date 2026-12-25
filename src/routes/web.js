@@ -64,11 +64,21 @@ function getRoundDefaultTimeLimitSec(round) {
 
 function buildQuestionPayload(type, body, round = null) {
   const timeLimitSec = Number(body.timeLimitSec || 0);
-  const imageUrl = String(body.imageUrl || "").trim();
   const mediaUrl = String(body.mediaUrl || "").trim();
-  const mediaTypeRaw = String(body.mediaType || "").trim();
-  const mediaType = mediaTypeRaw === "audio" || mediaTypeRaw === "video" ? mediaTypeRaw : "";
-  const hostComment = String(body.hostComment || "").trim().slice(0, 2000);
+  const suppliedMediaType = String(body.mediaType || "").trim();
+  const mediaType = ["audio", "video"].includes(suppliedMediaType) ? suppliedMediaType : "";
+  const common = {
+    timeLimitSec: timeLimitSec > 0 ? timeLimitSec : getRoundDefaultTimeLimitSec(round),
+    hostComment: String(body.hostComment || "").trim().slice(0, 2000),
+    imageUrl: String(body.imageUrl || "").trim(),
+    imageAnswerUrl: String(body.imageAnswerUrl || "").trim(),
+    audioQuestionUrl: String(body.audioQuestionUrl || "").trim() || (mediaType === "audio" ? mediaUrl : ""),
+    videoQuestionUrl: String(body.videoQuestionUrl || "").trim() || (mediaType === "video" ? mediaUrl : ""),
+    audioAnswerUrl: String(body.audioAnswerUrl || "").trim(),
+    videoAnswerUrl: String(body.videoAnswerUrl || "").trim(),
+    mediaUrl,
+    mediaType,
+  };
 
   if (type === "abcd") {
     const rawOptions = Array.isArray(body.options) ? body.options : [body.option1, body.option2, body.option3, body.option4];
@@ -83,56 +93,13 @@ function buildQuestionPayload(type, body, round = null) {
       return { error: "Для типа abcd выберите правильный ответ" };
     }
 
-    const audioQuestionUrl = String(body.audioQuestionUrl || "").trim();
-    const audioAnswerUrl = String(body.audioAnswerUrl || "").trim();
-    const videoQuestionUrl = String(body.videoQuestionUrl || "").trim();
-    const videoAnswerUrl = String(body.videoAnswerUrl || "").trim();
-    const fallbackAudioQuestionUrl = mediaType === "audio" ? mediaUrl : "";
-    const fallbackVideoQuestionUrl = mediaType === "video" ? mediaUrl : "";
-
-    return {
-      payload: {
-        options,
-        correct,
-        timeLimitSec: timeLimitSec > 0 ? timeLimitSec : getRoundDefaultTimeLimitSec(round),
-        imageUrl,
-        audioQuestionUrl: audioQuestionUrl || fallbackAudioQuestionUrl,
-        audioAnswerUrl,
-        videoQuestionUrl: videoQuestionUrl || fallbackVideoQuestionUrl,
-        videoAnswerUrl,
-        mediaUrl,
-        mediaType,
-        hostComment,
-      },
-    };
+    return { payload: { ...common, options, correct } };
   }
 
   if (type === "text" || type === "quiz") {
     const correctAnswer = String(body.correctAnswer || body.correctText || "").trim();
     if (!correctAnswer) return { error: "Для типа quiz заполните правильный ответ" };
-
-    const audioQuestionUrl = String(body.audioQuestionUrl || "").trim();
-    const audioAnswerUrl = String(body.audioAnswerUrl || "").trim();
-    const videoQuestionUrl = String(body.videoQuestionUrl || "").trim();
-    const videoAnswerUrl = String(body.videoAnswerUrl || "").trim();
-    const fallbackAudioQuestionUrl = mediaType === "audio" ? mediaUrl : "";
-    const fallbackVideoQuestionUrl = mediaType === "video" ? mediaUrl : "";
-
-    return {
-      payload: {
-        correctAnswer,
-        correctText: correctAnswer,
-        timeLimitSec: timeLimitSec > 0 ? timeLimitSec : getRoundDefaultTimeLimitSec(round),
-        imageUrl,
-        audioQuestionUrl: audioQuestionUrl || fallbackAudioQuestionUrl,
-        audioAnswerUrl,
-        videoQuestionUrl: videoQuestionUrl || fallbackVideoQuestionUrl,
-        videoAnswerUrl,
-        mediaUrl,
-        mediaType,
-        hostComment,
-      },
-    };
+    return { payload: { ...common, correctAnswer, correctText: correctAnswer } };
   }
 
   if (type === "number") {
@@ -142,25 +109,10 @@ function buildQuestionPayload(type, body, round = null) {
       return { error: "Для типа number укажите корректное число" };
     }
 
-    return {
-      payload: {
-        correctNumber,
-        timeLimitSec: timeLimitSec > 0 ? timeLimitSec : getRoundDefaultTimeLimitSec(round),
-        imageUrl,
-        hostComment,
-      },
-    };
+    return { payload: { ...common, correctNumber } };
   }
 
-  if (type === "buzz") {
-    return {
-      payload: {
-        timeLimitSec: timeLimitSec > 0 ? timeLimitSec : getRoundDefaultTimeLimitSec(round),
-        imageUrl,
-        hostComment,
-      },
-    };
-  }
+  if (type === "buzz") return { payload: common };
 
   return { error: "Неподдерживаемый тип вопроса" };
 }
@@ -171,7 +123,10 @@ router.post("/admin/uploads/question-image", requireAdmin, upload.single("image"
 
     const rawExt = String(path.extname(req.file.originalname || "").toLowerCase());
     const ext = [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".svg"].includes(rawExt) ? rawExt : "";
-    if (!ext) return res.status(400).json({ error: "Разрешены только файлы изображений" });
+    if (!ext) {
+      await fs.unlink(req.file.path);
+      return res.status(400).json({ error: "Разрешены только файлы изображений" });
+    }
 
     const safeName = `${path.basename(req.file.filename)}${ext}`;
     const targetPath = path.join(config.uploadDir, safeName);
@@ -187,7 +142,13 @@ router.post("/admin/uploads/question-media", requireAdmin, uploadQuestionMedia.s
     if (!req.file) return res.status(400).json({ error: "Файл не загружен" });
     const ext = String(path.extname(req.file.originalname || "").toLowerCase());
     const mediaType = ext === ".mp3" ? "audio" : (ext === ".mp4" ? "video" : "");
-    if (!mediaType) return res.status(400).json({ error: "Разрешены только .mp3 и .mp4 файлы" });
+    if (!mediaType || (req.body.expectedKind && req.body.expectedKind !== mediaType)) {
+      await fs.unlink(req.file.path);
+      const error = req.body.expectedKind === "audio" ? "Выберите аудиофайл .mp3"
+        : req.body.expectedKind === "video" ? "Выберите видеофайл .mp4"
+        : "Разрешены только файлы .mp3 и .mp4";
+      return res.status(400).json({ error });
+    }
 
     const safeName = `${path.basename(req.file.filename)}${ext}`;
     const targetPath = path.join(config.uploadDir, safeName);
@@ -196,15 +157,6 @@ router.post("/admin/uploads/question-media", requireAdmin, uploadQuestionMedia.s
   })().catch(() => {
     res.status(500).json({ error: "Не удалось сохранить медиафайл" });
   });
-});
-
-router.post("/admin/uploads/question-media", requireAdmin, uploadQuestionMedia.single("media"), (req, res) => {
-  if (!req.file) return res.status(400).json({ error: "Файл не загружен" });
-  const ext = String(path.extname(req.file.originalname || "").toLowerCase());
-  const mediaType = ext === ".mp3" ? "audio" : (ext === ".mp4" ? "video" : "");
-  if (!mediaType) return res.status(400).json({ error: "Разрешены только .mp3 и .mp4 файлы" });
-  const filename = path.basename(req.file.filename);
-  return res.json({ ok: true, url: `/uploads/${filename}`, mediaType });
 });
 
 function parseRoundSettings(body = {}) {

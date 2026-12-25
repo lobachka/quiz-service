@@ -1,5 +1,5 @@
 const { run, get, all } = require("../db");
-const { ensureGame } = require("../services/gameState");
+const { getQuestionDisplayPayload, ensureGame } = require("../services/gameState");
 const { evaluateAnswer, scoreAnswer } = require("../services/answerEvaluator");
 
 async function getLeaderboard(gameId) {
@@ -105,7 +105,7 @@ function emitCurrentQuestion(socket, gameCode) {
     id: liveGame.currentQuestion.id,
     type: liveGame.currentQuestion.type,
     title: liveGame.currentQuestion.title,
-    payload: liveGame.currentQuestion.payload,
+    payload: getQuestionDisplayPayload(liveGame.currentQuestion),
     status: liveGame.currentQuestionStatus,
     timerEndsAt: liveGame.timerEndsAt,
   });

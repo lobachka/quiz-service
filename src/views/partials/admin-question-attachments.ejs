@@ -1,0 +1,42 @@
+<div class="question-attachments">
+  <% for (const [label, fields] of [
+    ['Вопрос', { image: 'imageUrl', audio: 'audioQuestionUrl', video: 'videoQuestionUrl' }],
+    ['Ответ', { image: 'imageAnswerUrl', audio: 'audioAnswerUrl', video: 'videoAnswerUrl' }],
+  ]) { %>
+    <fieldset class="attachment-group" data-attachment-group>
+      <legend><%= label %></legend>
+      <div class="attachment-toolbar">
+        <select data-attachment-kind aria-label="Тип вложения — <%= label.toLowerCase() %>">
+          <option value="image">Картинка</option>
+          <option value="audio">Аудио</option>
+          <option value="video">Видео</option>
+        </select>
+        <button type="button" class="button button-outline icon-button" data-attachment-add title="Добавить файл" aria-label="Добавить файл — <%= label.toLowerCase() %>">＋</button>
+        <input type="file" data-attachment-file hidden />
+      </div>
+      <p class="attachment-status" data-attachment-status role="status"></p>
+      <% for (const [kind, name] of Object.entries(fields)) {
+        const mediaLabel = { image: 'Картинка', audio: 'Аудио', video: 'Видео' }[kind];
+        const legacyUrl = label === 'Вопрос' && payload.mediaType === kind && kind !== 'image' ? payload.mediaUrl : '';
+        const url = payload[name] || legacyUrl || '';
+      %>
+        <div data-attachment-slot="<%= kind %>">
+          <input type="hidden" name="<%= name %>" value="<%= url %>" data-attachment-url />
+          <div class="attachment-preview" data-attachment-preview <%= url ? '' : 'hidden' %>>
+            <div class="attachment-toolbar">
+              <strong><%= mediaLabel %></strong>
+              <button type="button" class="button button-outline icon-button" data-attachment-remove title="Удалить файл" aria-label="Удалить вложение — <%= label.toLowerCase() %>, <%= mediaLabel.toLowerCase() %>">🗑</button>
+            </div>
+            <% if (kind === 'image') { %>
+              <img alt="<%= mediaLabel %> — <%= label.toLowerCase() %>" data-attachment-element <% if (url) { %>src="<%= url %>"<% } %> />
+            <% } else if (kind === 'audio') { %>
+              <audio controls preload="none" data-attachment-element <% if (url) { %>src="<%= url %>"<% } %>></audio>
+            <% } else { %>
+              <video controls playsinline preload="metadata" data-attachment-element <% if (url) { %>src="<%= url %>"<% } %>></video>
+            <% } %>
+          </div>
+        </div>
+      <% } %>
+    </fieldset>
+  <% } %>
+</div>

@@ -64,8 +64,17 @@ function resetSessionState(code, { keepPlayers = false } = {}) {
   }
 }
 
+function getQuestionDisplayPayload(question) {
+  const payload = { ...question?.payload };
+  delete payload.imageAnswerUrl;
+  delete payload.audioAnswerUrl;
+  delete payload.videoAnswerUrl;
+  return payload;
+}
+
 module.exports = {
   ensureGame,
+  getQuestionDisplayPayload,
   clearQuestionTimer,
   resetQuestionState,
   resetSessionState,
