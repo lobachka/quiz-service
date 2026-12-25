@@ -3,7 +3,7 @@ const crypto = require("crypto");
 const { run, get, all } = require("../db");
 const { ensureGame, resetQuestionState, clearQuestionTimer, resetSessionState } = require("../services/gameState");
 const { ensureExtendedGameSchema } = require("../services/schemaGuard");
-const { getCorrectAnswerText } = require("../services/answerEvaluator");
+const { getCorrectAnswerText, scoreAnswer } = require("../services/answerEvaluator");
 
 const router = express.Router();
 
@@ -82,6 +82,8 @@ function hydrateQuestionRow(row) {
     roundId: row.round_id,
     type: row.type,
     title: row.title,
+    points: row.points,
+    deductWrongAnswerPoints: parseRoundSettingsJson(row.settings_json).deductWrongAnswerPoints === true,
     payload,
   };
 }
@@ -189,8 +191,9 @@ async function startQuestion(io, game, roundId) {
   closeCurrentQuestion(io, game.code, "next_question");
 
   const questions = await all(
-    `SELECT q.*
+    `SELECT q.*, r.settings_json
      FROM questions q
+     LEFT JOIN rounds r ON r.id = q.round_id AND r.game_id = q.game_id
      WHERE q.game_id = ? AND q.round_id = ?
      ORDER BY q.sort_order ASC, q.id ASC`,
     [game.id, liveGame.activeRoundId]
@@ -208,14 +211,8 @@ async function startQuestion(io, game, roundId) {
   }
 
   resetQuestionState(game.code);
-  const payload = JSON.parse(question.payload_json || "{}");
-  liveGame.currentQuestion = {
-    id: question.id,
-    roundId: question.round_id,
-    type: question.type,
-    title: question.title,
-    payload,
-  };
+  liveGame.currentQuestion = hydrateQuestionRow(question);
+  const { payload } = liveGame.currentQuestion;
   liveGame.currentQuestionStatus = "active";
   liveGame.timerEndsAt = hasQuestionMedia(payload)
     ? null
@@ -237,8 +234,9 @@ async function showQuestionById(io, game, roundId, questionId) {
   if (!liveGame.currentSessionId) return { error: "Запуск не активирован" };
 
   const questions = await all(
-    `SELECT q.*
+    `SELECT q.*, r.settings_json
      FROM questions q
+     LEFT JOIN rounds r ON r.id = q.round_id AND r.game_id = q.game_id
      WHERE q.game_id = ? AND q.round_id = ?
      ORDER BY q.sort_order ASC, q.id ASC`,
     [game.id, Number(roundId)]
@@ -523,10 +521,17 @@ router.post("/admin/games/:id/answers/override", requireAdmin, async (req, res) 
   if (!questionId || !playerId || !liveGame.currentSessionId) return res.status(400).json({ error: "Некорректные параметры" });
 
   const row = await get(`SELECT id, is_correct, score_delta FROM player_answers WHERE game_id = ? AND session_id = ? AND question_id = ? AND player_id = ? ORDER BY id DESC LIMIT 1`, [game.id, liveGame.currentSessionId, questionId, playerId]);
-  const question = await get("SELECT points FROM questions WHERE id = ? AND game_id = ?", [questionId, game.id]);
+  const question = await get(
+    `SELECT q.*, r.settings_json
+     FROM questions q
+     LEFT JOIN rounds r ON r.id = q.round_id AND r.game_id = q.game_id
+     WHERE q.id = ? AND q.game_id = ?`,
+    [questionId, game.id]
+  );
   if (!row || !question) return res.status(404).json({ error: "Ответ не найден" });
 
-  const targetScore = accepted ? Number(question.points || 100) : 0;
+  const scoredQuestion = liveGame.currentQuestion?.id === questionId ? liveGame.currentQuestion : hydrateQuestionRow(question);
+  const targetScore = scoreAnswer(scoredQuestion, accepted);
   const scoreDiff = targetScore - Number(row.score_delta || 0);
   await run("UPDATE player_answers SET is_correct = ?, score_delta = ? WHERE id = ?", [accepted ? 1 : 0, targetScore, row.id]);
   if (scoreDiff !== 0) {

@@ -517,8 +517,21 @@ details > summary {
 }
 
 .question-title-editor {
+  display: block;
+  min-height: 7rem;
   font: inherit;
   resize: vertical;
+}
+
+.question-add-form fieldset[data-type-block] {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.round-settings-box input[type="checkbox"] {
+  width: auto;
 }
 
 .question-add-sticky {

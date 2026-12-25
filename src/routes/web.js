@@ -136,8 +136,9 @@ function buildQuestionPayload(type, body, round = null) {
   }
 
   if (type === "number") {
-    const correctNumber = Number(body.correctNumber);
-    if (!Number.isFinite(correctNumber)) {
+    const correctNumberText = String(body.correctNumber ?? "").trim();
+    const correctNumber = Number(correctNumberText);
+    if (!correctNumberText || !Number.isFinite(correctNumber)) {
       return { error: "Для типа number укажите корректное число" };
     }
 
@@ -219,6 +220,7 @@ function parseRoundSettings(body = {}) {
     mode: mode === "fastest" ? "fastest" : "normal",
     allowAnswerChange: body.allowAnswerChange === "on",
     excludeFromTotal: body.excludeFromTotal === "on",
+    deductWrongAnswerPoints: body.deductWrongAnswerPoints === "on",
   };
 }
 
@@ -237,6 +239,7 @@ function normalizeRoundSettings(settingsJson) {
     mode: parsed.mode === "fastest" ? "fastest" : "normal",
     allowAnswerChange: Boolean(parsed.allowAnswerChange),
     excludeFromTotal: Boolean(parsed.excludeFromTotal),
+    deductWrongAnswerPoints: parsed.deductWrongAnswerPoints === true,
   };
 }
 
@@ -416,13 +419,7 @@ router.post("/admin/games/:id/questions", requireAdmin, async (req, res) => {
   const round = await get("SELECT * FROM rounds WHERE id = ? AND game_id = ?", [roundId, game.id]);
   if (!round) return res.status(400).render("error", { message: "Выберите раунд" });
 
-  if (type !== round.question_type) {
-    return res.status(400).render("error", {
-      message: `В раунде "${round.name}" разрешены только вопросы типа ${round.question_type}`,
-    });
-  }
-
-  const { payload, error } = buildQuestionPayload(round.question_type, req.body, round);
+  const { payload, error } = buildQuestionPayload(type, req.body, round);
   if (error) return res.status(400).render("error", { message: error });
 
   const order = await get("SELECT COALESCE(MAX(sort_order), 0) AS maxOrder FROM questions WHERE game_id = ? AND round_id = ?", [
@@ -433,7 +430,7 @@ router.post("/admin/games/:id/questions", requireAdmin, async (req, res) => {
     `INSERT INTO questions
       (game_id, round_id, type, title, payload_json, points, sort_order)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [game.id, roundId, round.question_type, title, JSON.stringify(payload), points > 0 ? points : 100, Number(order.maxOrder || 0) + 1]
+    [game.id, roundId, type, title, JSON.stringify(payload), points > 0 ? points : 100, Number(order.maxOrder || 0) + 1]
   );
 
   res.redirect(`/admin/games/${game.id}/build`);
@@ -452,11 +449,7 @@ router.post("/admin/games/:id/questions/create", requireAdmin, async (req, res) 
   const points = Number(req.body.points || 100);
   const round = await get("SELECT * FROM rounds WHERE id = ? AND game_id = ?", [roundId, game.id]);
   if (!round) return res.status(400).json({ error: "Выберите раунд" });
-  if (type !== round.question_type) {
-    return res.status(400).json({ error: `В раунде "${round.name}" разрешены только вопросы типа ${round.question_type}` });
-  }
-
-  const { payload, error } = buildQuestionPayload(round.question_type, req.body, round);
+  const { payload, error } = buildQuestionPayload(type, req.body, round);
   if (error) return res.status(400).json({ error });
 
   const order = await get("SELECT COALESCE(MAX(sort_order), 0) AS maxOrder FROM questions WHERE game_id = ? AND round_id = ?", [
@@ -467,18 +460,14 @@ router.post("/admin/games/:id/questions/create", requireAdmin, async (req, res) 
     `INSERT INTO questions
       (game_id, round_id, type, title, payload_json, points, sort_order)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [game.id, roundId, round.question_type, title, JSON.stringify(payload), points > 0 ? points : 100, Number(order.maxOrder || 0) + 1]
+    [game.id, roundId, type, title, JSON.stringify(payload), points > 0 ? points : 100, Number(order.maxOrder || 0) + 1]
   );
 
-  return res.json({
-    ok: true,
-    question: {
-      id: result.lastID,
-      title,
-      type: round.question_type,
-      points: points > 0 ? points : 100,
-      payload,
-    },
+  const question = { id: result.lastID, title, type, points: points > 0 ? points : 100, payload };
+  const { count } = await get("SELECT COUNT(*) AS count FROM questions WHERE game_id = ? AND round_id = ?", [game.id, round.id]);
+  res.render("partials/admin-question-card", { game, question, questionIndex: count - 1 }, (err, cardHtml) => {
+    if (err) return res.status(500).json({ error: "Вопрос сохранён. Обновите страницу, чтобы увидеть его." });
+    return res.json({ ok: true, question, cardHtml });
   });
 });
 
