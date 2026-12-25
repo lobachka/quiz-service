@@ -70,6 +70,7 @@
     let latestRounds = [];
     let activeTimerDurationMs = 0;
     let activeMediaElement = null;
+    let activeMediaPanel = null;
     let currentQuestionState = null;
     let pendingTimerAfterMedia = false;
 
@@ -199,9 +200,8 @@
     socket.on('question:timer', ({ timerEndsAt, durationMs }) => {
       if (!currentQuestionState) return;
       if (durationMs) activeTimerDurationMs = Number(durationMs);
-      const wasWaitingForAudio = shouldHideQuestionText(currentQuestionState);
       currentQuestionState.timerEndsAt = timerEndsAt;
-      if (wasWaitingForAudio && timerEndsAt) renderQuestion(currentQuestionState);
+      if (timerEndsAt) pendingTimerAfterMedia = false;
       startTimer(timerEndsAt || null, activeTimerDurationMs);
     });
 
@@ -320,17 +320,14 @@
       contentEl.dataset.questionId = String(question.id || '');
       renderQuestionImage(question.payload);
 
-      if (!shouldHideQuestionText(question)) {
-        const title = document.createElement('h2');
-        title.className = 'screen-question-title';
-        title.textContent = question.title;
-        contentEl.appendChild(title);
-      }
+      const title = document.createElement('h2');
+      title.className = 'screen-question-title';
+      title.textContent = question.title;
+      contentEl.appendChild(title);
 
       const mediaSlot = document.createElement('div');
       mediaSlot.className = 'question-media-slot';
       contentEl.appendChild(mediaSlot);
-      if (shouldHideQuestionText(question)) return;
 
       if (question.type === 'abcd' && question.payload && Array.isArray(question.payload.options)) {
         const optionsGrid = document.createElement('div');
@@ -354,80 +351,80 @@
     }
 
     function stopMediaPlayback() {
-      if (activeMediaElement) {
-        activeMediaElement.pause();
-        activeMediaElement.removeAttribute('src');
-        activeMediaElement.load();
-        activeMediaElement.remove();
-        activeMediaElement = null;
-      }
+      if (!activeMediaElement) return;
+      const media = activeMediaElement;
+      activeMediaElement = null;
+      media.pause();
+      media.removeAttribute('src');
+      media.load();
+      activeMediaPanel.remove();
+      activeMediaPanel = null;
     }
 
     function startMediaPlayback(mediaType, mediaUrl, role, questionId) {
       stopMediaPlayback();
-      if (mediaType === 'audio') {
-        const audio = document.createElement('audio');
-        audio.src = mediaUrl;
-        audio.autoplay = true;
-        audio.controls = false;
-        audio.className = role === 'answer' ? 'answer-audio' : 'question-audio';
-        audio.onended = () => {
-          if (role === 'question') {
-            socket.emit('question:media:ended', {
-              gameCode: game.code,
-              questionId: questionId || Number(contentEl.dataset.questionId || 0),
-              role: 'question',
-              mediaType: 'audio',
-            });
-          }
-        };
-        activeMediaElement = audio;
-        document.body.appendChild(audio);
-        audio.play().catch(() => {});
-        return;
+
+      const panel = document.createElement('div');
+      panel.className = 'screen-media-player';
+      const media = document.createElement(mediaType);
+      media.controls = true;
+      media.preload = 'auto';
+      if (mediaType === 'video') {
+        media.playsInline = true;
+        media.className = role === 'answer' ? 'question-media answer-video-overlay' : 'question-media';
       }
 
-      if (role !== 'answer') {
-        const video = document.createElement('video');
-        video.src = mediaUrl;
-        video.autoplay = true;
-        video.controls = false;
-        video.className = role === 'answer' ? 'question-media answer-video-overlay' : 'question-media';
-        video.playsInline = true;
-        video.setAttribute('playsinline', '');
-        video.setAttribute('webkit-playsinline', '');
-        video.onended = () => {
-          if (pendingTimerAfterMedia && questionId) {
-            pendingTimerAfterMedia = false;
-            socket.emit('question:media:ended', {
-              gameCode: game.code,
-              questionId,
-              mediaType: 'video',
-              role: 'question',
-            });
-          }
-        };
-        activeMediaElement = video;
-        const mediaSlot = contentEl.querySelector('.question-media-slot');
-        if (mediaSlot) mediaSlot.appendChild(video);
-        else contentEl.prepend(video);
-        video.play().catch(() => {});
-        return;
+      const playButton = document.createElement('button');
+      playButton.type = 'button';
+      playButton.className = 'button';
+      playButton.textContent = mediaType === 'audio' ? 'Воспроизвести аудио со звуком' : 'Воспроизвести видео со звуком';
+      playButton.hidden = true;
+
+      const status = document.createElement('p');
+      status.className = 'notice';
+      status.setAttribute('role', 'status');
+      status.hidden = true;
+
+      function showPlaybackError() {
+        if (activeMediaElement !== media) return;
+        playButton.hidden = true;
+        status.hidden = false;
+        status.textContent = role === 'question'
+          ? 'Не удалось воспроизвести файл. Ведущий может запустить таймер вручную.'
+          : 'Не удалось воспроизвести файл ответа.';
       }
 
-      const video = document.createElement('video');
-      video.src = mediaUrl;
-      video.autoplay = true;
-      video.controls = false;
-      video.className = role === 'answer' ? 'question-media answer-video-overlay' : 'question-media';
-      video.playsInline = true;
-      video.setAttribute('playsinline', '');
-      video.setAttribute('webkit-playsinline', '');
-      activeMediaElement = video;
-      const mediaSlot = contentEl.querySelector('.question-media-slot');
-      if (mediaSlot) mediaSlot.appendChild(video);
-      else contentEl.prepend(video);
-      video.play().catch(() => {});
+      function playMedia() {
+        media.play().catch((error) => {
+          if (activeMediaElement !== media) return;
+          if (error.name === 'NotAllowedError') {
+            status.textContent = 'Браузер заблокировал автозапуск. Нажмите кнопку на этом экране.';
+            status.hidden = false;
+            playButton.hidden = false;
+          } else if (error.name !== 'AbortError') {
+            showPlaybackError();
+          }
+        });
+      }
+
+      media.addEventListener('playing', () => {
+        playButton.hidden = true;
+        status.hidden = true;
+      });
+      media.addEventListener('error', showPlaybackError);
+      media.addEventListener('ended', () => {
+        if (activeMediaElement !== media || role !== 'question' || !pendingTimerAfterMedia) return;
+        pendingTimerAfterMedia = false;
+        socket.emit('question:media:ended', { gameCode: game.code, questionId, role, mediaType });
+      });
+      playButton.addEventListener('click', playMedia);
+      panel.append(media, playButton, status);
+      const mediaSlot = contentEl.querySelector('.question-media-slot') || contentEl;
+      mediaSlot.appendChild(panel);
+      activeMediaPanel = panel;
+      activeMediaElement = media;
+      media.src = mediaUrl;
+      playMedia();
     }
 
     function playQuestionMediaIfNeeded(question) {
@@ -447,13 +444,6 @@
       if (legacyMediaUrl && legacyMediaType) {
         startMediaPlayback(legacyMediaType, legacyMediaUrl, 'question', question.id);
       }
-    }
-
-    function shouldHideQuestionText(question) {
-      const payload = question.payload || {};
-      const hasVideo = Boolean(String(payload.videoQuestionUrl || '').trim()
-        || (payload.mediaType === 'video' && String(payload.mediaUrl || '').trim()));
-      return question.status === 'active' && !question.timerEndsAt && !hasVideo && hasQuestionMedia(payload);
     }
 
     function hasQuestionMedia(payload) {

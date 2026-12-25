@@ -32,7 +32,7 @@
     let selectedOptionIndex = null;
     let activeTimerDurationMs = 0;
     let isTimerExpired = false;
-    let shouldHideQuestionText = false;
+    let waitingForQuestionMedia = false;
 
     function enableFullscreen() {
       if (document.fullscreenElement || !document.documentElement.requestFullscreen) return;
@@ -52,7 +52,7 @@
       selectedOptionIndex = null;
       isTimerExpired = false;
       activeTimerDurationMs = Number(question.payload && question.payload.timeLimitSec ? question.payload.timeLimitSec * 1000 : 0);
-      shouldHideQuestionText = hasQuestionMedia(question.payload) && !question.timerEndsAt;
+      waitingForQuestionMedia = question.status === 'active' && hasQuestionMedia(question.payload) && !question.timerEndsAt;
       renderQuestion(question);
     });
 
@@ -75,9 +75,9 @@
     socket.on('question:timer', ({ timerEndsAt, durationMs }) => {
       if (!currentQuestion) return;
       if (durationMs) activeTimerDurationMs = Number(durationMs);
-      if (currentQuestion && shouldHideQuestionText && timerEndsAt) {
+      if (currentQuestion && waitingForQuestionMedia && timerEndsAt) {
         currentQuestion.timerEndsAt = timerEndsAt;
-        shouldHideQuestionText = false;
+        waitingForQuestionMedia = false;
         renderQuestion(currentQuestion);
       }
       startTimer(timerEndsAt || null, activeTimerDurationMs);
@@ -193,17 +193,9 @@
       const legacyMediaUrl = String(payload.mediaUrl || '').trim();
       return Boolean(legacyMediaType && legacyMediaUrl);
     }
-    function hasQuestionVideo(payload) {
-      if (!payload) return false;
-      const videoQuestionUrl = String(payload.videoQuestionUrl || '').trim();
-      if (videoQuestionUrl) return true;
-      const legacyMediaType = payload.mediaType === 'video' ? payload.mediaType : '';
-      const legacyMediaUrl = String(payload.mediaUrl || '').trim();
-      return Boolean(legacyMediaType && legacyMediaUrl);
-    }
     function canSubmit(question) {
       if (!question || question.status !== 'active') return false;
-      return !shouldHideQuestionText && !answeredQuestionIds.has(question.id);
+      return !waitingForQuestionMedia && !answeredQuestionIds.has(question.id);
     }
 
     function renderQuestionImage(payload) {
@@ -230,7 +222,6 @@
       questionTitle.textContent = question.title || 'Вопрос';
       startTimer(question.timerEndsAt, activeTimerDurationMs);
       renderQuestionImage(question.payload);
-      if (shouldHideQuestionText && !hasQuestionVideo(question.payload)) return;
 
       const submitAllowed = canSubmit(question);
 
