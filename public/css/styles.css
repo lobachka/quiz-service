@@ -302,12 +302,9 @@ textarea {
   max-height: 46vh;
 }
 
-.screen-media-player [hidden] {
+.screen-media-player [hidden],
+video.question-media[hidden] {
   display: none;
-}
-
-.screen-media-player audio {
-  width: min(100%, 520px);
 }
 
 .screen-media-player .notice {
