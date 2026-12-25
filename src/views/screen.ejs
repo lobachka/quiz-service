@@ -127,7 +127,8 @@
       startMediaPlayback(mediaType, mediaUrl, role || 'question', questionId);
     });
 
-    socket.on('question:answer', ({ text, type, payload }) => {
+    socket.on('question:answer', ({ questionId, text, type, payload }) => {
+      if (Number(contentEl.dataset.questionId) !== Number(questionId)) return;
       if (type === 'abcd' && payload && Number.isInteger(Number(payload.correct))) {
         const correctIndex = Number(payload.correct);
         const optionNodes = contentEl.querySelectorAll('[data-option-index]');
@@ -139,15 +140,27 @@
           }
         });
       }
-      if (type === 'abcd') {
+      const imageUrl = payload && payload.imageAnswerUrl;
+      if (type === 'abcd' && !imageUrl) {
         answerBox.style.display = 'none';
-      } else {
-        answerBox.innerHTML = '<div class="answer-pop-card">' + (text || 'Правильный ответ показан') + '</div>';
-        answerBox.classList.remove('answer-pop');
-        void answerBox.offsetWidth;
-        answerBox.classList.add('answer-pop');
-        answerBox.style.display = 'flex';
+        return;
       }
+
+      const card = document.createElement('div');
+      card.className = 'answer-pop-card';
+      if (type !== 'abcd') card.textContent = text || 'Правильный ответ показан';
+      if (imageUrl) {
+        const image = document.createElement('img');
+        image.className = 'answer-image';
+        image.alt = 'Изображение ответа';
+        image.src = imageUrl;
+        card.appendChild(image);
+      }
+      answerBox.replaceChildren(card);
+      answerBox.classList.remove('answer-pop');
+      void answerBox.offsetWidth;
+      answerBox.classList.add('answer-pop');
+      answerBox.style.display = 'flex';
     });
 
     socket.on('question:closed', ({ reason }) => {

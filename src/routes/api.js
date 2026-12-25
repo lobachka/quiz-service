@@ -1,7 +1,7 @@
 const express = require("express");
 const crypto = require("crypto");
 const { run, get, all } = require("../db");
-const { ensureGame, resetQuestionState, clearQuestionTimer, resetSessionState } = require("../services/gameState");
+const { ensureGame, getQuestionDisplayPayload, resetQuestionState, clearQuestionTimer, resetSessionState } = require("../services/gameState");
 const { ensureExtendedGameSchema } = require("../services/schemaGuard");
 const { getCorrectAnswerText, scoreAnswer } = require("../services/answerEvaluator");
 
@@ -18,7 +18,7 @@ function buildQuestionPublicData(question, liveGame) {
     roundId: question.round_id,
     type: question.type,
     title: question.title,
-    payload: liveGame.currentQuestion ? liveGame.currentQuestion.payload : {},
+    payload: getQuestionDisplayPayload(liveGame.currentQuestion),
     status: liveGame.currentQuestionStatus,
     timerEndsAt: liveGame.timerEndsAt,
   };
@@ -472,39 +472,31 @@ router.post("/admin/games/:id/reveal-answer", requireAdmin, async (req, res) => 
   if (!liveGame.currentQuestion) return res.status(400).json({ error: "Нет активного вопроса" });
 
   const io = req.app.get("io");
-  const payload = liveGame.currentQuestion.payload || {};
+  const question = liveGame.currentQuestion;
+  const payload = question.payload || {};
   const answerAudioUrl = String(payload.audioAnswerUrl || "").trim();
   const answerVideoUrl = String(payload.videoAnswerUrl || "").trim();
-  const hasAnswerMedia = Boolean(answerAudioUrl || answerVideoUrl);
+  const mediaUrl = answerVideoUrl || answerAudioUrl;
 
-  if (hasAnswerMedia) {
-    if (answerAudioUrl) {
-      io.to(`game:${game.code}`).emit("question:media:start", {
-        questionId: liveGame.currentQuestion.id,
-        mediaType: "audio",
-        mediaUrl: answerAudioUrl,
-        role: "answer",
-      });
-    }
-    if (answerVideoUrl) {
-      io.to(`game:${game.code}`).emit("question:media:start", {
-        questionId: liveGame.currentQuestion.id,
-        mediaType: "video",
-        mediaUrl: answerVideoUrl,
-        role: "answer",
-      });
-    }
+  if (mediaUrl) {
+    io.to(`game:${game.code}`).emit("question:media:start", {
+      questionId: question.id,
+      mediaType: answerVideoUrl ? "video" : "audio",
+      mediaUrl,
+      role: "answer",
+    });
   }
 
   setTimeout(() => {
+    if (liveGame.currentQuestion !== question) return;
     io.to(`game:${game.code}`).emit("question:answer", {
-      questionId: liveGame.currentQuestion.id,
-      type: liveGame.currentQuestion.type,
-      payload: liveGame.currentQuestion.payload,
-      text: getCorrectAnswerText(liveGame.currentQuestion),
+      questionId: question.id,
+      type: question.type,
+      payload,
+      text: getCorrectAnswerText(question),
     });
     emitAnswerResultsForCurrentQuestion(io, game.code, liveGame);
-  }, hasAnswerMedia ? 5000 : 0);
+  }, mediaUrl ? 5000 : 0);
 
   closeCurrentQuestion(io, game.code, "reveal_answer");
 

@@ -108,41 +108,7 @@
               </label>
               <textarea class="question-title-editor" name="title" rows="4" maxlength="200" placeholder="Вопрос" aria-label="Текст вопроса" required></textarea>
               <input type="number" name="points" min="1" step="1" value="100" aria-label="Очки за вопрос" required style="max-width:120px" />
-              <input type="hidden" name="imageUrl" value="" class="image-url-input" />
-              <input type="hidden" name="mediaUrl" value="" class="media-url-input" />
-              <input type="hidden" name="mediaType" value="" class="media-type-input" />
-
-              <div class="upload-row">
-                <button class="button button-outline image-upload-btn" type="button">Добавить картинку вопроса</button>
-                <button class="button button-outline image-remove-btn" type="button">Удалить картинку</button>
-                <input type="file" accept="image/*" class="image-file-input" style="display:none" />
-                <span class="muted image-status"></span>
-              </div>
-              <div class="upload-row">
-                <button class="button button-outline media-upload-btn" type="button" data-media-kind="audio">Аудиовопрос</button>
-                <button class="button button-outline media-upload-btn" type="button" data-media-kind="video">Видеовопрос</button>
-                <button class="button button-outline media-remove-btn" type="button">Удалить медиа вопроса</button>
-                <input type="file" accept=".mp3,audio/mpeg,.mp4,video/mp4" class="media-file-input" style="display:none" />
-                <span class="muted media-status"></span>
-              </div>
-              <div class="image-preview-wrap" style="display:none">
-                <a href="#" target="_blank" rel="noopener noreferrer" class="image-preview-link">
-                  <img src="" alt="preview" class="image-preview-thumb" />
-                </a>
-              </div>
-              <div class="media-preview-wrap" style="display:none"></div>
-              <input type="hidden" name="audioQuestionUrl" value="" class="audio-question-url-input" />
-              <input type="hidden" name="videoQuestionUrl" value="" class="video-question-url-input" />
-              <input type="hidden" name="audioAnswerUrl" value="" class="audio-answer-url-input" />
-              <input type="hidden" name="videoAnswerUrl" value="" class="video-answer-url-input" />
-              <div class="upload-row">
-                <button class="button button-outline answer-media-upload-btn" type="button" data-media-kind="audio">Аудиоответ</button>
-                <button class="button button-outline answer-media-upload-btn" type="button" data-media-kind="video">Видеоответ</button>
-                <button class="button button-outline answer-media-remove-btn" type="button">Удалить медиа ответа</button>
-                <input type="file" accept=".mp3,audio/mpeg,.mp4,video/mp4" class="answer-media-file-input" style="display:none" />
-                <span class="muted answer-media-status"></span>
-              </div>
-              <div class="answer-media-preview-wrap" style="display:none"></div>
+              <%- include('partials/admin-question-attachments', { payload: {} }) %>
               <fieldset class="options-editor" data-options-editor data-type-block="abcd">
                 <div class="options-list-box" data-options-list></div>
                 <button class="button button-outline add-option-btn" type="button">+ Добавить вариант</button>
@@ -197,33 +163,6 @@
       throw new Error(payload.error || 'Ошибка');
     }
     return response.json();
-  }
-
-  async function uploadQuestionImage(fileInput, imageUrlInput, statusEl) {
-    const file = fileInput.files && fileInput.files[0];
-    if (!file) return;
-    statusEl.textContent = 'Загрузка...';
-    const formData = new FormData();
-    formData.append('image', file);
-    const response = await fetch('/admin/uploads/question-image', { method: 'POST', body: formData });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Ошибка загрузки');
-    imageUrlInput.value = data.url;
-    statusEl.textContent = 'Изображение загружено';
-  }
-
-  async function uploadQuestionMedia(fileInput, mediaUrlInput, mediaTypeInput, statusEl) {
-    const file = fileInput.files && fileInput.files[0];
-    if (!file) return;
-    statusEl.textContent = 'Загрузка...';
-    const formData = new FormData();
-    formData.append('media', file);
-    const response = await fetch('/admin/uploads/question-media', { method: 'POST', body: formData });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Ошибка загрузки');
-    mediaUrlInput.value = data.url;
-    mediaTypeInput.value = data.mediaType;
-    statusEl.textContent = data.mediaType === 'video' ? 'Видео загружено' : 'Аудио загружено';
   }
 
   function escapeHtml(value) {
@@ -316,238 +255,101 @@
     });
   }
 
-  function wireImageUpload(form) {
-    const button = form.querySelector('.image-upload-btn');
-    const removeButton = form.querySelector('.image-remove-btn');
-    const fileInput = form.querySelector('.image-file-input');
-    const imageUrlInput = form.querySelector('.image-url-input');
-    const statusEl = form.querySelector('.image-status');
-    const previewWrap = form.querySelector('.image-preview-wrap');
-    const previewLink = form.querySelector('.image-preview-link');
-    const previewThumb = form.querySelector('.image-preview-thumb');
-    if (!button || !fileInput || !imageUrlInput || !statusEl) return;
-
-    button.addEventListener('click', () => fileInput.click());
-    fileInput.addEventListener('change', async () => {
-      try {
-        await uploadQuestionImage(fileInput, imageUrlInput, statusEl);
-        if (previewWrap && previewLink && previewThumb) {
-          previewWrap.style.display = 'block';
-          previewLink.href = imageUrlInput.value;
-          previewThumb.src = imageUrlInput.value;
-        }
-      } catch (error) {
-        statusEl.textContent = error.message || 'Ошибка загрузки';
-      }
-    });
-    if (removeButton) {
-      removeButton.addEventListener('click', () => {
-        imageUrlInput.value = '';
-        statusEl.textContent = 'Изображение удалено';
-        if (previewWrap && previewLink && previewThumb) {
-          previewWrap.style.display = 'none';
-          previewLink.href = '#';
-          previewThumb.src = '';
-        }
-      });
-    }
+  function refreshAttachmentPreview(slot) {
+    const url = slot.querySelector('[data-attachment-url]').value;
+    const element = slot.querySelector('[data-attachment-element]');
+    if (url) element.src = url;
+    else element.removeAttribute('src');
+    if (element instanceof HTMLMediaElement) element.load();
+    slot.querySelector('[data-attachment-preview]').hidden = !url;
   }
 
-  function wireMediaUpload(form) {
-    const fileInput = form.querySelector('.media-file-input');
-    const mediaUrlInput = form.querySelector('.media-url-input');
-    const mediaTypeInput = form.querySelector('.media-type-input');
-    const audioQuestionInput = form.querySelector('.audio-question-url-input');
-    const videoQuestionInput = form.querySelector('.video-question-url-input');
-    const statusEl = form.querySelector('.media-status');
-    const removeButton = form.querySelector('.media-remove-btn');
-    const previewWrap = form.querySelector('.media-preview-wrap');
-    if (!fileInput || !mediaUrlInput || !mediaTypeInput || !statusEl) return;
-
-    function renderMediaPreview() {
-      if (!previewWrap) return;
-      previewWrap.innerHTML = '';
-      if (!mediaUrlInput.value || !mediaTypeInput.value) {
-        previewWrap.style.display = 'none';
-        return;
+  function wireAttachments(form) {
+    const fileTypes = {
+      image: '.jpg,.jpeg,.png,.gif,.webp,.bmp,.svg',
+      audio: '.mp3,audio/mpeg',
+      video: '.mp4,video/mp4',
+    };
+    form.addEventListener('submit', (event) => {
+      if (form.querySelector('[aria-busy="true"]')) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
       }
-      previewWrap.style.display = 'block';
-      if (mediaTypeInput.value === 'video') {
-        previewWrap.innerHTML = '<video src="' + escapeHtml(mediaUrlInput.value) + '" controls class="media-preview-player"></video>';
-      } else {
-        previewWrap.innerHTML = '<audio src="' + escapeHtml(mediaUrlInput.value) + '" controls class="media-preview-player"></audio>';
-      }
-    }
-
-    form.querySelectorAll('.media-upload-btn').forEach((button) => {
-      button.addEventListener('click', () => {
-        fileInput.dataset.expectedType = button.dataset.mediaKind || '';
-        fileInput.click();
-      });
     });
 
-    fileInput.addEventListener('change', async () => {
-      const expectedType = fileInput.dataset.expectedType || '';
-      const file = fileInput.files && fileInput.files[0];
-      if (!file) return;
-      const name = String(file.name || '').toLowerCase();
-      if (expectedType === 'audio' && !name.endsWith('.mp3')) {
-        statusEl.textContent = 'Для аудио выберите mp3';
-        return;
-      }
-      if (expectedType === 'video' && !name.endsWith('.mp4')) {
-        statusEl.textContent = 'Для видео выберите mp4';
-        return;
-      }
-      try {
-        await uploadQuestionMedia(fileInput, mediaUrlInput, mediaTypeInput, statusEl);
-        if (mediaTypeInput.value === 'audio') {
-          if (audioQuestionInput) audioQuestionInput.value = mediaUrlInput.value;
-          if (videoQuestionInput) videoQuestionInput.value = '';
-        } else if (mediaTypeInput.value === 'video') {
-          if (videoQuestionInput) videoQuestionInput.value = mediaUrlInput.value;
-          if (audioQuestionInput) audioQuestionInput.value = '';
+    form.querySelectorAll('[data-attachment-group]').forEach((group) => {
+      const kindSelect = group.querySelector('[data-attachment-kind]');
+      const addButton = group.querySelector('[data-attachment-add]');
+      const picker = group.querySelector('[data-attachment-file]');
+      const status = group.querySelector('[data-attachment-status]');
+      const removeButtons = group.querySelectorAll('[data-attachment-remove]');
+      const submit = form.querySelector('button[type="submit"]');
+      let requestedKind;
+
+      addButton.addEventListener('click', () => {
+        requestedKind = kindSelect.value;
+        picker.accept = fileTypes[requestedKind];
+        picker.click();
+      });
+
+      picker.addEventListener('change', async () => {
+        const file = picker.files[0];
+        picker.value = '';
+        if (!file) return;
+        const kind = requestedKind;
+        const slot = group.querySelector('[data-attachment-slot="' + kind + '"]');
+        const field = kind === 'image' ? 'image' : 'media';
+        const data = new FormData();
+        data.append(field, file);
+        if (field === 'media') data.append('expectedKind', kind);
+
+        group.setAttribute('aria-busy', 'true');
+        addButton.disabled = true;
+        kindSelect.disabled = true;
+        submit.disabled = true;
+        removeButtons.forEach((button) => { button.disabled = true; });
+        status.textContent = 'Загрузка…';
+        try {
+          const response = await fetch('/admin/uploads/question-' + field, {
+            method: 'POST',
+            headers: { Accept: 'application/json' },
+            body: data,
+          });
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok || !result.url) throw new Error(result.error || 'Не удалось загрузить файл');
+          slot.querySelector('[data-attachment-url]').value = result.url;
+          refreshAttachmentPreview(slot);
+          status.textContent = 'Файл загружен';
+        } catch (error) {
+          status.textContent = error.message;
+        } finally {
+          group.removeAttribute('aria-busy');
+          addButton.disabled = false;
+          kindSelect.disabled = false;
+          removeButtons.forEach((button) => { button.disabled = false; });
+          submit.disabled = Boolean(form.querySelector('[aria-busy="true"]'));
         }
-        renderMediaPreview();
-      } catch (error) {
-        statusEl.textContent = error.message || 'Ошибка загрузки';
-      } finally {
-        fileInput.value = '';
-      }
-    });
-
-    if (removeButton) {
-      removeButton.addEventListener('click', () => {
-        mediaUrlInput.value = '';
-        mediaTypeInput.value = '';
-        if (audioQuestionInput) audioQuestionInput.value = '';
-        if (videoQuestionInput) videoQuestionInput.value = '';
-        statusEl.textContent = 'Медиа удалено';
-        renderMediaPreview();
       });
-    }
 
-    renderMediaPreview();
-  }
-
-  function wireAnswerMediaUpload(form) {
-    const fileInput = form.querySelector('.answer-media-file-input');
-    const audioAnswerInput = form.querySelector('.audio-answer-url-input');
-    const videoAnswerInput = form.querySelector('.video-answer-url-input');
-    const statusEl = form.querySelector('.answer-media-status');
-    const removeButton = form.querySelector('.answer-media-remove-btn');
-    const previewWrap = form.querySelector('.answer-media-preview-wrap');
-    if (!fileInput || !audioAnswerInput || !videoAnswerInput || !statusEl) return;
-
-    function renderAnswerPreview() {
-      if (!previewWrap) return;
-      previewWrap.innerHTML = '';
-      const audioUrl = String(audioAnswerInput.value || '').trim();
-      const videoUrl = String(videoAnswerInput.value || '').trim();
-      if (!audioUrl && !videoUrl) {
-        previewWrap.style.display = 'none';
-        return;
-      }
-      previewWrap.style.display = 'block';
-      if (videoUrl) {
-        previewWrap.innerHTML = '<video src="' + escapeHtml(videoUrl) + '" controls class="media-preview-player"></video>';
-      } else {
-        previewWrap.innerHTML = '<audio src="' + escapeHtml(audioUrl) + '" controls class="media-preview-player"></audio>';
-      }
-    }
-
-    form.querySelectorAll('.answer-media-upload-btn').forEach((button) => {
-      button.addEventListener('click', () => {
-        fileInput.dataset.expectedType = button.dataset.mediaKind || '';
-        fileInput.click();
+      removeButtons.forEach((button) => {
+        button.addEventListener('click', () => {
+          const slot = button.closest('[data-attachment-slot]');
+          slot.querySelector('[data-attachment-url]').value = '';
+          refreshAttachmentPreview(slot);
+          status.textContent = 'Вложение удалено';
+          addButton.focus();
+        });
       });
     });
-
-    fileInput.addEventListener('change', async () => {
-      const expectedType = fileInput.dataset.expectedType || '';
-      const file = fileInput.files && fileInput.files[0];
-      if (!file) return;
-      const name = String(file.name || '').toLowerCase();
-      if (expectedType === 'audio' && !name.endsWith('.mp3')) {
-        statusEl.textContent = 'Для аудио выберите mp3';
-        return;
-      }
-      if (expectedType === 'video' && !name.endsWith('.mp4')) {
-        statusEl.textContent = 'Для видео выберите mp4';
-        return;
-      }
-      const tempUrlInput = { value: '' };
-      const tempTypeInput = { value: '' };
-      try {
-        await uploadQuestionMedia(fileInput, tempUrlInput, tempTypeInput, statusEl);
-        if (tempTypeInput.value === 'audio') {
-          audioAnswerInput.value = tempUrlInput.value;
-          videoAnswerInput.value = '';
-          statusEl.textContent = 'Аудиоответ загружен';
-        } else if (tempTypeInput.value === 'video') {
-          videoAnswerInput.value = tempUrlInput.value;
-          audioAnswerInput.value = '';
-          statusEl.textContent = 'Видеоответ загружен';
-        }
-        renderAnswerPreview();
-      } catch (error) {
-        statusEl.textContent = error.message || 'Ошибка загрузки';
-      } finally {
-        fileInput.value = '';
-      }
-    });
-
-    if (removeButton) {
-      removeButton.addEventListener('click', () => {
-        audioAnswerInput.value = '';
-        videoAnswerInput.value = '';
-        statusEl.textContent = 'Медиа ответа удалено';
-        renderAnswerPreview();
-      });
-    }
-
-    renderAnswerPreview();
   }
 
   function resetQuestionDraftForm(form) {
     form.reset();
-    const imageUrlInput = form.querySelector('.image-url-input');
-    const statusEl = form.querySelector('.image-status');
-    const previewWrap = form.querySelector('.image-preview-wrap');
-    const previewLink = form.querySelector('.image-preview-link');
-    const previewThumb = form.querySelector('.image-preview-thumb');
-    if (imageUrlInput) imageUrlInput.value = '';
-    if (statusEl) statusEl.textContent = '';
-    if (previewWrap) previewWrap.style.display = 'none';
-    if (previewLink) previewLink.href = '#';
-    if (previewThumb) previewThumb.src = '';
-    const mediaUrlInput = form.querySelector('.media-url-input');
-    const mediaTypeInput = form.querySelector('.media-type-input');
-    const audioQuestionInput = form.querySelector('.audio-question-url-input');
-    const videoQuestionInput = form.querySelector('.video-question-url-input');
-    const audioAnswerInput = form.querySelector('.audio-answer-url-input');
-    const videoAnswerInput = form.querySelector('.video-answer-url-input');
-    const mediaStatusEl = form.querySelector('.media-status');
-    const mediaPreviewWrap = form.querySelector('.media-preview-wrap');
-    const answerMediaStatusEl = form.querySelector('.answer-media-status');
-    const answerMediaPreviewWrap = form.querySelector('.answer-media-preview-wrap');
-    if (mediaUrlInput) mediaUrlInput.value = '';
-    if (mediaTypeInput) mediaTypeInput.value = '';
-    if (audioQuestionInput) audioQuestionInput.value = '';
-    if (videoQuestionInput) videoQuestionInput.value = '';
-    if (audioAnswerInput) audioAnswerInput.value = '';
-    if (videoAnswerInput) videoAnswerInput.value = '';
-    if (mediaStatusEl) mediaStatusEl.textContent = '';
-    if (mediaPreviewWrap) {
-      mediaPreviewWrap.innerHTML = '';
-      mediaPreviewWrap.style.display = 'none';
-    }
-    if (answerMediaStatusEl) answerMediaStatusEl.textContent = '';
-    if (answerMediaPreviewWrap) {
-      answerMediaPreviewWrap.innerHTML = '';
-      answerMediaPreviewWrap.style.display = 'none';
-    }
-
+    form.querySelectorAll('[data-attachment-slot]').forEach((slot) => {
+      slot.querySelector('[data-attachment-url]').value = '';
+      refreshAttachmentPreview(slot);
+    });
+    form.querySelectorAll('[data-attachment-status]').forEach((status) => { status.textContent = ''; });
     const optionsList = form.querySelector('[data-options-list]');
     if (optionsList) {
       renderOptionRows(optionsList, [], 0);
@@ -626,9 +428,7 @@
       typeSelect.addEventListener('change', updateAnswerFields);
       updateAnswerFields();
       initOptionsEditor(form);
-      wireImageUpload(form);
-      wireMediaUpload(form);
-      wireAnswerMediaUpload(form);
+      wireAttachments(form);
 
       form.addEventListener('submit', async (event) => {
         event.preventDefault();
@@ -649,6 +449,8 @@
         const saveButtons = roundCard.querySelectorAll('[data-round-save], .round-edit-grid button[type="submit"]');
         if (addButton.disabled) return;
         addButton.disabled = true;
+        const attachmentButtons = form.querySelectorAll('[data-attachment-add], [data-attachment-remove]');
+        attachmentButtons.forEach((button) => { button.disabled = true; });
         saveButtons.forEach((button) => { button.disabled = true; });
         try {
           const data = await postJson(form.action, payload);
@@ -665,9 +467,7 @@
           const editForm = questionCard.querySelector('.question-edit-form');
           if (editForm) {
             initOptionsEditor(editForm);
-            wireImageUpload(editForm);
-            wireMediaUpload(editForm);
-            wireAnswerMediaUpload(editForm);
+            wireAttachments(editForm);
           }
 
           if (activeName) {
@@ -686,6 +486,7 @@
           alert(error.message || 'Ошибка добавления вопроса');
         } finally {
           addButton.disabled = false;
+          attachmentButtons.forEach((button) => { button.disabled = false; });
           saveButtons.forEach((button) => { button.disabled = false; });
         }
       });
@@ -718,9 +519,7 @@
 
   document.querySelectorAll('.question-edit-form').forEach((form) => {
     initOptionsEditor(form);
-    wireImageUpload(form);
-    wireMediaUpload(form);
-    wireAnswerMediaUpload(form);
+    wireAttachments(form);
   });
 
   initRoundCardActions();
