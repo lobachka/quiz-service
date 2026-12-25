@@ -438,8 +438,8 @@
       media.onplaying = () => {
         markSoundReady();
         status.hidden = true;
-        if (role === 'question' && mediaType === 'audio') {
-          socket.emit('question:audio:playing', { gameCode: game.code, questionId });
+        if (role === 'question') {
+          socket.emit('question:media:playing', { gameCode: game.code, questionId });
         }
       };
       media.onerror = showPlaybackError;
