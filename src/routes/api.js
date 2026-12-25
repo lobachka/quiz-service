@@ -19,6 +19,7 @@ function buildQuestionPublicData(question, liveGame) {
     type: question.type,
     title: question.title,
     payload: getQuestionDisplayPayload(liveGame.currentQuestion),
+    audioStarted: liveGame.questionAudioStarted,
     status: liveGame.currentQuestionStatus,
     timerEndsAt: liveGame.timerEndsAt,
   };
