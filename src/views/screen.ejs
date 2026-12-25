@@ -410,6 +410,9 @@
       media.addEventListener('playing', () => {
         playButton.hidden = true;
         status.hidden = true;
+        if (role === 'question' && mediaType === 'audio' && activeMediaElement === media) {
+          socket.emit('question:audio:playing', { gameCode: game.code, questionId });
+        }
       });
       media.addEventListener('error', showPlaybackError);
       media.addEventListener('ended', () => {

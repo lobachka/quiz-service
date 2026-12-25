@@ -52,7 +52,8 @@
       selectedOptionIndex = null;
       isTimerExpired = false;
       activeTimerDurationMs = Number(question.payload && question.payload.timeLimitSec ? question.payload.timeLimitSec * 1000 : 0);
-      waitingForQuestionMedia = question.status === 'active' && hasQuestionMedia(question.payload) && !question.timerEndsAt;
+      waitingForQuestionMedia = question.status === 'active' && hasQuestionMedia(question.payload)
+        && !question.audioStarted && !question.timerEndsAt;
       renderQuestion(question);
     });
 
@@ -72,14 +73,22 @@
       questionTitle.textContent = 'Ожидание следующего вопроса…';
     });
 
+    function unlockMediaQuestionInputs() {
+      if (!waitingForQuestionMedia) return;
+      waitingForQuestionMedia = false;
+      if (!canSubmit(currentQuestion)) return;
+      root.querySelectorAll('button, input').forEach((element) => { element.disabled = false; });
+    }
+
+    socket.on('question:audio:playing', ({ questionId }) => {
+      if (currentQuestion?.id === questionId) unlockMediaQuestionInputs();
+    });
+
     socket.on('question:timer', ({ timerEndsAt, durationMs }) => {
       if (!currentQuestion) return;
       if (durationMs) activeTimerDurationMs = Number(durationMs);
-      if (currentQuestion && waitingForQuestionMedia && timerEndsAt) {
-        currentQuestion.timerEndsAt = timerEndsAt;
-        waitingForQuestionMedia = false;
-        renderQuestion(currentQuestion);
-      }
+      currentQuestion.timerEndsAt = timerEndsAt;
+      if (timerEndsAt) unlockMediaQuestionInputs();
       startTimer(timerEndsAt || null, activeTimerDurationMs);
     });
 
