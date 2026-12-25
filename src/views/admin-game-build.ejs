@@ -404,7 +404,7 @@
   }
 
   function renderOptionRows(container, values, correctIndex) {
-    const options = values.length ? values : ['Вариант A', 'Вариант B', 'Вариант C', 'Вариант D'];
+    const options = values.length ? values : ['', '', '', ''];
     container.innerHTML = options.map((option, index) => {
       const label = String.fromCharCode(65 + index);
       const checked = Number(correctIndex) === index ? 'checked' : '';
