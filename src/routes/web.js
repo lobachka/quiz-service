@@ -425,27 +425,32 @@ router.post("/admin/games/:id/questions/create", requireAdmin, async (req, res) 
   });
 });
 
-router.post("/admin/games/:id/questions/reorder", requireAdmin, async (req, res) => {
+router.post("/admin/games/:id/questions/reorder", requireAdmin, async (req, res, next) => {
   const game = await get("SELECT * FROM games WHERE id = ?", [req.params.id]);
   if (!game) return res.status(404).json({ error: "Игра не найдена" });
 
   const roundId = Number(req.body.roundId);
   const orderedQuestionIds = Array.isArray(req.body.orderedQuestionIds) ? req.body.orderedQuestionIds.map(Number) : [];
-  if (!roundId || !orderedQuestionIds.length) return res.status(400).json({ error: "Некорректные данные сортировки" });
+  if (!Number.isInteger(roundId) || roundId <= 0 || !orderedQuestionIds.length
+      || orderedQuestionIds.some((id) => !Number.isInteger(id) || id <= 0)
+      || new Set(orderedQuestionIds).size !== orderedQuestionIds.length) {
+    return res.status(400).json({ error: "Некорректные данные сортировки" });
+  }
 
-  await run("BEGIN");
   try {
-    for (let index = 0; index < orderedQuestionIds.length; index += 1) {
-      const questionId = orderedQuestionIds[index];
-      await run(
-        "UPDATE questions SET sort_order = ? WHERE id = ? AND game_id = ? AND round_id = ?",
-        [index + 1, questionId, game.id, roundId]
-      );
-    }
-    await run("COMMIT");
-  } catch (err) {
-    await run("ROLLBACK");
-    throw err;
+    await transaction(async (execute) => {
+      for (const [index, questionId] of orderedQuestionIds.entries()) {
+        const updated = await execute(
+          `UPDATE questions SET sort_order = ? WHERE id = ? AND game_id = ? AND round_id = ?
+           AND (SELECT COUNT(*) FROM questions WHERE game_id = ? AND round_id = ?) = ?`,
+          [index + 1, questionId, game.id, roundId, game.id, roundId, orderedQuestionIds.length]
+        );
+        if (!updated.changes) throw new Error("Список вопросов изменился");
+      }
+    });
+  } catch (error) {
+    if (error.message !== "Список вопросов изменился") return next(error);
+    return res.status(409).json({ error: "Список вопросов изменился. Обновите страницу." });
   }
 
   res.json({ ok: true });

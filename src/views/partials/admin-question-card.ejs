@@ -2,8 +2,12 @@
 <% const correct = Number(question.payload.correct); %>
 <article class="build-question compact" data-question-id="<%= question.id %>" draggable="true">
   <div class="build-question-header compact">
-    <span><strong>Вопрос <%= questionIndex + 1 %></strong> — <span data-question-title><%= question.title %></span> <span class="muted" data-question-points>(<%= question.points %>)</span></span>
+    <span><strong data-question-number>Вопрос <%= questionIndex + 1 %></strong> — <span data-question-title><%= question.title %></span> <span class="muted" data-question-points>(<%= question.points %>)</span></span>
     <div class="row wrap">
+      <div class="question-order-buttons">
+        <button class="button button-outline icon-button" type="button" data-move-question="up" title="Переместить вопрос вверх" aria-label="Переместить вопрос вверх">↑</button>
+        <button class="button button-outline icon-button" type="button" data-move-question="down" title="Переместить вопрос вниз" aria-label="Переместить вопрос вниз">↓</button>
+      </div>
       <button class="button button-outline icon-button" type="button" title="Перетащить">↕</button>
       <form method="post" action="/admin/games/<%= game.id %>/questions/<%= question.id %>/copy" style="display:inline">
         <button class="button button-outline icon-button" type="submit" title="Копировать">⧉</button>

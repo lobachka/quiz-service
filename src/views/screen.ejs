@@ -8,7 +8,14 @@
 </head>
 <body class="fullscreen-page">
   <main class="fullscreen-stage">
-    <section class="card fullscreen-card" id="question-block">
+    <section class="card fullscreen-card screen-sound-setup" id="screen-sound-setup">
+      <h2>Подготовка общего экрана</h2>
+      <p>Разрешите звук, чтобы аудио и видео запускались автоматически во время игры.</p>
+      <button class="button" type="button" id="screen-sound-enable">Разрешить звук</button>
+      <p id="screen-sound-status" class="error" role="status" hidden></p>
+    </section>
+
+    <section class="card fullscreen-card" id="question-block" style="display:none">
       <div id="screen-content" class="screen-content"></div>
       <div class="screen-meta" id="screen-meta">
         <span id="screen-timer" class="screen-timer-value">—</span>
@@ -21,7 +28,6 @@
       <div class="qr-layout">
         <div class="qr-main">
           <h2>Подключение игроков</h2>
-          <p id="screen-sound-hint" class="muted">Перед игрой нажмите в любом месте общего экрана, чтобы разрешить звук.</p>
           <img src="<%= qrDataUrl %>" alt="QR code" class="qr" />
           <p>Код: <code><%= game.code %></code></p>
           <p><a href="<%= qrUrl %>"><%= qrUrl %></a></p>
@@ -75,7 +81,10 @@
     media.preload = 'auto';
     media.hidden = true;
     document.body.appendChild(media);
-    const soundHint = document.getElementById('screen-sound-hint');
+    const soundSetup = document.getElementById('screen-sound-setup');
+    const soundButton = document.getElementById('screen-sound-enable');
+    const soundStatus = document.getElementById('screen-sound-status');
+    let screenState = { showQr: true };
     let retryAutoplay = null;
     let soundReady = false;
     let preparingSound = false;
@@ -88,12 +97,15 @@
       document.documentElement.requestFullscreen().catch(() => {});
     }
     window.addEventListener('load', enableFullscreen);
-    document.addEventListener('click', prepareScreenSound);
+    soundButton.addEventListener('click', prepareScreenSound);
+    document.addEventListener('click', (event) => {
+      if (!soundSetup.contains(event.target) && retryAutoplay) retryAutoplay();
+    });
     document.addEventListener('click', enableFullscreen, { once: true });
 
     function markSoundReady() {
       soundReady = true;
-      soundHint.hidden = true;
+      renderScreenState();
     }
 
     function prepareScreenSound() {
@@ -105,9 +117,15 @@
 
       // Some browsers grant autoplay to a media element instead of the whole page.
       preparingSound = true;
+      soundButton.disabled = true;
+      soundStatus.hidden = true;
       media.src = 'data:audio/wav;base64,UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==';
-      media.play().then(markSoundReady).catch(() => {}).finally(() => {
+      media.play().then(markSoundReady).catch(() => {
+        soundStatus.textContent = 'Не удалось разрешить звук. Попробуйте ещё раз.';
+        soundStatus.hidden = false;
+      }).finally(() => {
         preparingSound = false;
+        soundButton.disabled = false;
         if (activeMediaPanel) return;
         media.pause();
         media.removeAttribute('src');
@@ -118,26 +136,33 @@
     socket.emit('screen:join', { gameCode: game.code });
 
     socket.on('screen:state', (state) => {
-      const showQrOnly = Boolean(state.showQr);
-      const showLeaderboardOnly = Boolean(state.showLeaderboard);
+      screenState = state;
+      renderScreenState();
+    });
+
+    function renderScreenState() {
+      const showQrOnly = Boolean(screenState.showQr);
+      const showLeaderboardOnly = Boolean(screenState.showLeaderboard);
+      const needsSoundSetup = showQrOnly && !soundReady;
+      soundSetup.style.display = needsSoundSetup ? '' : 'none';
 
       if (showQrOnly || showLeaderboardOnly) {
         questionBlock.style.display = 'none';
         playersBlock.style.display = 'none';
         winnersBlock.style.display = 'none';
         roundScoresBlock.style.display = 'none';
-        qrBlock.style.display = showQrOnly ? 'block' : 'none';
+        qrBlock.style.display = showQrOnly && !needsSoundSetup ? 'block' : 'none';
         leaderboardBlock.style.display = showLeaderboardOnly ? 'block' : 'none';
       } else {
         questionBlock.style.display = 'block';
         qrBlock.style.display = 'none';
         leaderboardBlock.style.display = 'none';
-        playersBlock.style.display = state.showPlayers ? 'block' : 'none';
-        winnersBlock.style.display = state.showWinners ? 'block' : 'none';
-        roundScoresBlock.style.display = state.showRoundScores ? 'block' : 'none';
+        playersBlock.style.display = screenState.showPlayers ? 'block' : 'none';
+        winnersBlock.style.display = screenState.showWinners ? 'block' : 'none';
+        roundScoresBlock.style.display = screenState.showRoundScores ? 'block' : 'none';
       }
       renderWinners(latestLeaderboard);
-    });
+    }
 
     socket.on('question:show', (question) => {
       currentQuestionState = question;

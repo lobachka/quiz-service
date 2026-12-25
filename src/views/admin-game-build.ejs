@@ -358,28 +358,83 @@
     }
   }
 
-  function bindDnDForQuestion(questionEl, list, gameId) {
-    let draggedQuestion = null;
-    questionEl.addEventListener('dragstart', () => {
-      draggedQuestion = questionEl;
+  function questionCards(list) {
+    return Array.from(list.querySelectorAll(':scope > .build-question'));
+  }
+
+  function updateQuestionOrderControls(list) {
+    const cards = questionCards(list);
+    cards.forEach((card, index) => {
+      card.querySelector('[data-question-number]').textContent = 'Вопрос ' + (index + 1);
+      card.querySelector('[data-move-question="up"]').disabled = index === 0;
+      card.querySelector('[data-move-question="down"]').disabled = index === cards.length - 1;
+    });
+  }
+
+  async function saveQuestionOrder(list, previousOrder) {
+    const orderedQuestionIds = questionCards(list).map((card) => Number(card.dataset.questionId));
+    list.inert = true;
+    try {
+      await postJson('/admin/games/<%= game.id %>/questions/reorder', {
+        roundId: Number(list.dataset.roundQuestions),
+        orderedQuestionIds,
+      });
+    } catch (error) {
+      list.prepend(...previousOrder);
+      alert(error.message || 'Не удалось сохранить порядок вопросов');
+    } finally {
+      list.inert = false;
+      updateQuestionOrderControls(list);
+    }
+  }
+
+  function bindQuestionOrder(questionEl, list) {
+    let dragOrder;
+    questionEl.querySelectorAll('[data-move-question]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        if (list.inert) return;
+        const previousOrder = questionCards(list);
+        const index = previousOrder.indexOf(questionEl);
+        const up = button.dataset.moveQuestion === 'up';
+        const neighbor = previousOrder[index + (up ? -1 : 1)];
+        if (!neighbor) return;
+        if (up) neighbor.before(questionEl);
+        else neighbor.after(questionEl);
+        await saveQuestionOrder(list, previousOrder);
+        const focusTarget = button.disabled
+          ? questionEl.querySelector('[data-move-question]:not(:disabled)')
+          : button;
+        focusTarget?.focus({ preventScroll: true });
+        questionEl.querySelector('.build-question-header').scrollIntoView({ block: 'nearest' });
+      });
+    });
+    questionEl.addEventListener('dragstart', (event) => {
+      if (event.target !== questionEl) return;
+      event.stopPropagation();
+      if (list.inert) {
+        event.preventDefault();
+        return;
+      }
+      dragOrder = questionCards(list);
       questionEl.classList.add('dragging');
     });
-    questionEl.addEventListener('dragend', async () => {
+    questionEl.addEventListener('dragend', async (event) => {
+      if (!dragOrder || event.target !== questionEl) return;
+      event.stopPropagation();
       questionEl.classList.remove('dragging');
-      draggedQuestion = null;
-      const roundId = Number(list.dataset.roundQuestions);
-      const orderedQuestionIds = Array.from(list.querySelectorAll('.build-question')).map((item) => Number(item.dataset.questionId));
-      if (orderedQuestionIds.length) {
-        await postJson('/admin/games/' + gameId + '/questions/reorder', { roundId, orderedQuestionIds });
+      const previousOrder = dragOrder;
+      dragOrder = null;
+      if (questionCards(list).some((card, index) => card !== previousOrder[index])) {
+        await saveQuestionOrder(list, previousOrder);
       }
     });
     questionEl.addEventListener('dragover', (event) => {
+      const draggingEl = list.querySelector(':scope > .build-question.dragging');
+      if (!draggingEl || draggingEl === questionEl || list.inert) return;
       event.preventDefault();
-      const draggingEl = list.querySelector('.build-question.dragging');
-      if (!draggingEl || draggingEl === questionEl) return;
+      event.stopPropagation();
       const rect = questionEl.getBoundingClientRect();
-      const after = event.clientY > rect.top + rect.height / 2;
-      if (after) questionEl.after(draggingEl);
+      if (event.clientY > rect.top + rect.height / 2) questionEl.after(draggingEl);
       else questionEl.before(draggingEl);
     });
   }
@@ -412,7 +467,8 @@
 
   function enableQuestionDnD() {
     document.querySelectorAll('.question-block-list').forEach((list) => {
-      list.querySelectorAll('.build-question').forEach((questionEl) => bindDnDForQuestion(questionEl, list, <%= game.id %>));
+      questionCards(list).forEach((questionEl) => bindQuestionOrder(questionEl, list));
+      updateQuestionOrderControls(list);
     });
   }
 
@@ -451,7 +507,8 @@
     list.querySelector('.is-newly-added')?.classList.remove('is-newly-added');
     questionCard.classList.add('is-newly-added');
     list.appendChild(questionCard);
-    bindDnDForQuestion(questionCard, list, <%= game.id %>);
+    bindQuestionOrder(questionCard, list);
+    updateQuestionOrderControls(list);
     initQuestionEditForm(questionCard.querySelector('.question-edit-form'));
   }
 
