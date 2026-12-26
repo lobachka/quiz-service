@@ -117,28 +117,32 @@
       lockInputs();
     });
 
-    socket.on('answer:result', ({ questionId, scoreDelta, reveal, pendingReveal }) => {
+    socket.on('answer:result', ({ questionId, isCorrect, scoreDelta, reveal, pendingReveal, timedOut }) => {
       answeredQuestionIds.add(questionId);
       if (pendingReveal || currentQuestion?.id !== questionId) return;
       answerResultBox.innerHTML = '';
       answerResultBox.classList.remove('answer-result-highlight');
-      if (reveal && scoreDelta !== 0) {
+      if (reveal && (scoreDelta !== 0 || timedOut)) {
         answerResultBox.style.display = 'block';
-        answerResultBox.classList.add('answer-result-highlight');
-        const bonus = document.createElement('span');
-        bonus.className = 'score-bonus-pop';
-        bonus.innerText = scoreDelta > 0 ? '+' + scoreDelta : String(scoreDelta);
-        answerResultBox.appendChild(bonus);
-        const label = document.createElement('strong');
-        label.innerText = scoreDelta > 0 ? ' Правильный ответ!' : ' Неправильный ответ';
-        answerResultBox.appendChild(label);
-        setTimeout(() => {
-          bonus.remove();
-          answerResultBox.classList.remove('answer-result-highlight');
-          answerResultBox.style.display = 'none';
-        }, 4500);
+        if (scoreDelta <= 0) {
+          const message = timedOut ? 'Время вышло.' : 'Неправильный ответ.';
+          answerResultBox.textContent = scoreDelta < 0 ? message + ' Штраф: −' + Math.abs(scoreDelta) : message;
+        } else {
+          answerResultBox.classList.add('answer-result-highlight');
+          const bonus = document.createElement('span');
+          bonus.className = 'score-bonus-pop';
+          bonus.textContent = '+' + scoreDelta;
+          const label = document.createElement('strong');
+          label.textContent = isCorrect ? ' Правильный ответ!' : ' Баллы за близкий ответ';
+          answerResultBox.append(bonus, label);
+          setTimeout(() => {
+            if (!answerResultBox.contains(bonus)) return;
+            bonus.remove();
+            answerResultBox.classList.remove('answer-result-highlight');
+            answerResultBox.style.display = 'none';
+          }, 4500);
+        }
       } else {
-        answerResultBox.classList.remove('answer-result-highlight');
         answerResultBox.style.display = 'none';
       }
       lockInputs();
@@ -285,6 +289,8 @@
       } else if (question.type === 'number') {
         const input = document.createElement('input');
         input.type = 'number';
+        input.required = true;
+        input.step = 'any';
         input.placeholder = 'Введите число';
         input.disabled = !submitAllowed;
         const btn = document.createElement('button');
@@ -292,13 +298,13 @@
         btn.innerText = 'Ответить';
         btn.disabled = !submitAllowed;
         btn.onclick = () => {
-          if (!canSubmit(question)) return;
+          if (!canSubmit(question) || !input.reportValidity()) return;
           btn.disabled = true;
           btn.style.opacity = '0.55';
           socket.emit('answer:submit', {
             gameCode: game.code,
             playerId: player.id,
-            answer: { number: Number(input.value) }
+            answer: { number: input.valueAsNumber }
           });
           lockInputs();
         };

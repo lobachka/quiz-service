@@ -28,10 +28,25 @@ function evaluateAnswer(question, answer) {
   }
 
   if (question.type === "number") {
-    const userNumber = Number(answer && answer.number);
+    const rawNumber = answer?.number;
+    const userNumber = typeof rawNumber === "number" || (typeof rawNumber === "string" && rawNumber.trim())
+      ? Number(rawNumber)
+      : NaN;
     const correctNumber = Number(question.payload.correctNumber);
-    const isCorrect = Number.isFinite(userNumber) && userNumber === correctNumber;
-    return { isCorrect, scoreDelta: scoreAnswer(question, isCorrect) };
+    if (!Number.isFinite(userNumber) || !Number.isFinite(correctNumber)) {
+      return { isCorrect: false, scoreDelta: scoreAnswer(question, false) };
+    }
+
+    const isCorrect = userNumber === correctNumber;
+    const scoringStep = Number(question.payload.scoringStep);
+    if (isCorrect || !Number.isFinite(scoringStep) || scoringStep <= 0) {
+      return { isCorrect, scoreDelta: scoreAnswer(question, isCorrect) };
+    }
+
+    const error = Math.abs(userNumber - correctNumber);
+    const points = scoreAnswer(question, true);
+    const scoreDelta = Math.max(1, Math.round(points / (1 + error / scoringStep)));
+    return { isCorrect, scoreDelta };
   }
 
   return { isCorrect: false, scoreDelta: 0 };

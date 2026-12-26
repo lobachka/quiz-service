@@ -46,10 +46,6 @@
               <label>Название раунда</label>
               <input type="text" name="name" maxlength="120" value="<%= round.name %>" required />
 
-              <label>Тип вопроса по умолчанию</label>
-              <input type="text" value="<%= round.question_type %>" readonly />
-              <input type="hidden" name="questionType" value="<%= round.question_type %>" />
-
               <label>Описание раунда</label>
               <textarea name="description" rows="2" placeholder="Описание раунда"><%= round.settings.description %></textarea>
 
@@ -98,16 +94,25 @@
           <div class="question-add-sticky">
             <form method="post" action="/admin/games/<%= game.id %>/questions/create" class="question-add-form compact-form" data-question-form-round="<%= round.id %>">
               <input type="hidden" name="roundId" value="<%= round.id %>" />
-              <% const defaultType = round.question_type === 'quiz' ? 'text' : round.question_type; %>
               <label>Тип вопроса
                 <select name="type">
                   <% for (const [value, label] of [['abcd', 'abcd'], ['text', 'quiz'], ['number', 'number'], ['buzz', 'buzz']]) { %>
-                    <option value="<%= value %>" <%= defaultType === value ? 'selected' : '' %>><%= label %></option>
+                    <option value="<%= value %>"><%= label %></option>
                   <% } %>
                 </select>
               </label>
               <textarea class="question-title-editor" name="title" rows="4" maxlength="200" placeholder="Вопрос" aria-label="Текст вопроса" required></textarea>
-              <input type="number" name="points" min="1" step="1" value="100" aria-label="Очки за вопрос" required style="max-width:120px" />
+              <div class="question-scoring-fields">
+                <label>Баллы за вопрос
+                  <input type="number" name="points" min="1" step="1" value="100" required />
+                </label>
+                <fieldset data-type-block="number" hidden disabled>
+                  <label>Шаг
+                    <input type="number" name="scoringStep" min="0" step="any" value="1" required
+                      title="Отклонение от верного числа, при котором начисляется половина баллов" />
+                  </label>
+                </fieldset>
+              </div>
               <%- include('partials/admin-question-attachments', { payload: {} }) %>
               <fieldset class="options-editor" data-options-editor data-type-block="abcd">
                 <div class="options-list-box" data-options-list></div>
@@ -141,12 +146,6 @@
 
   <button class="button" type="button" id="show-round-create">Добавить раунд</button>
   <form method="post" action="/admin/games/<%= game.id %>/rounds" class="round-add-inline" id="round-create-form" hidden>
-    <select name="questionType" aria-label="Тип вопроса по умолчанию" required>
-      <option value="abcd">abcd</option>
-      <option value="text">quiz</option>
-      <option value="number">number</option>
-      <option value="buzz">buzz</option>
-    </select>
     <input type="text" name="name" maxlength="120" placeholder="Название раунда (необязательно)" />
     <button class="button" type="submit">Создать раунд</button>
   </form>

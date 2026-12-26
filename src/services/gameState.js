@@ -23,6 +23,7 @@ function ensureGame(code) {
       currentQuestion: null,
       currentQuestionStatus: "closed",
       questionMediaStarted: false,
+      questionSettlement: null,
       players: new Map(),
       answers: new Map(),
       buzzWinnerPlayerId: null,
@@ -51,6 +52,7 @@ function resetQuestionState(code) {
   game.timerEndsAt = null;
   game.currentQuestionStatus = "closed";
   game.questionMediaStarted = false;
+  game.questionSettlement = null;
 }
 
 function resetSessionState(code, { keepPlayers = false } = {}) {

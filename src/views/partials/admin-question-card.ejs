@@ -50,7 +50,17 @@
       <summary>Редактировать вопрос</summary>
       <form method="post" action="/admin/games/<%= game.id %>/questions/<%= question.id %>/compact-edit" class="compact-form question-edit-form">
         <textarea class="question-title-editor" name="title" rows="4" maxlength="200" aria-label="Текст вопроса" required><%= question.title %></textarea>
-        <input type="number" name="points" min="1" step="1" value="<%= question.points %>" required style="max-width:120px" />
+        <div class="question-scoring-fields">
+          <label>Баллы за вопрос
+            <input type="number" name="points" min="1" step="1" value="<%= question.points %>" required />
+          </label>
+          <% if (question.type === 'number') { %>
+            <label>Шаг
+              <input type="number" name="scoringStep" min="0" step="any" value="<%= question.payload.scoringStep ?? '' %>"
+                title="Отклонение от верного числа, при котором начисляется половина баллов" />
+            </label>
+          <% } %>
+        </div>
         <% if (question.type === 'quiz' || question.type === 'text') { %><input type="text" name="correctAnswer" value="<%= question.payload.correctAnswer || question.payload.correctText || '' %>" placeholder="Правильный ответ" required style="width:min(100%, 820px)" /><% } %>
         <% if (question.type === 'number') { %>
           <input type="number" name="correctNumber" step="any" value="<%= question.payload.correctNumber %>" aria-label="Правильное число" required />

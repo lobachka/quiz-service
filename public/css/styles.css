@@ -10,6 +10,22 @@ body.fullscreen-page {
   color: #0f172a;
 }
 
+body.game-screen {
+  min-height: 100dvh;
+  background: #fff;
+}
+
+body.game-screen-leaderboard {
+  background: #0f2a5c;
+}
+
+.game-screen .fullscreen-stage {
+  box-sizing: border-box;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: 12px 0;
+}
+
 .container {
   width: min(1000px, calc(100% - 32px));
   margin: 0 auto;
@@ -565,6 +581,18 @@ details > summary {
 .compact-form select,
 .compact-form textarea {
   margin-bottom: 4px;
+}
+
+.question-scoring-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.question-scoring-fields > label,
+.question-scoring-fields > fieldset {
+  width: 9rem;
+  max-width: 100%;
 }
 
 .question-title-editor {
