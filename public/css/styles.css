@@ -307,6 +307,29 @@ textarea {
   text-align: center;
 }
 
+.screen-start-button {
+  width: min(100%, clamp(9rem, 26vmin, 13rem));
+  aspect-ratio: 1;
+  margin: 0;
+  padding: 1rem;
+  border: 0;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #2563eb, #1e3a8a);
+  box-shadow: 0 12px 30px rgba(30, 58, 138, .3);
+  color: #fff;
+  font-size: clamp(1.05rem, 2.8vmin, 1.65rem);
+  font-weight: 700;
+}
+
+.screen-start-button:hover:not(:disabled) {
+  background: linear-gradient(145deg, #1d4ed8, #172554);
+}
+
+.screen-start-button:focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 5px;
+}
+
 .screen-sound-setup .error[hidden] {
   display: none;
 }
