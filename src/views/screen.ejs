@@ -6,7 +6,7 @@
   <title>Экран игры</title>
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
-<body class="fullscreen-page">
+<body class="fullscreen-page game-screen">
   <main class="fullscreen-stage">
     <section class="card fullscreen-card screen-sound-setup" id="screen-sound-setup">
       <button class="button screen-start-button" type="button" id="screen-sound-enable">Начать игру</button>
@@ -142,6 +142,7 @@
       const showQrOnly = Boolean(screenState.showQr);
       const showLeaderboardOnly = Boolean(screenState.showLeaderboard);
       const needsSoundSetup = showQrOnly && !soundReady;
+      document.body.classList.toggle('game-screen-leaderboard', showLeaderboardOnly && !showQrOnly);
       soundSetup.style.display = needsSoundSetup ? '' : 'none';
 
       if (showQrOnly || showLeaderboardOnly) {

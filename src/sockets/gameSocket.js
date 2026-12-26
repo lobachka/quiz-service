@@ -1,5 +1,6 @@
 const { run, get, all } = require("../db");
 const { getQuestionDisplayPayload, ensureGame } = require("../services/gameState");
+const { scheduleQuestionClose } = require("../services/questionTimer");
 const { evaluateAnswer, scoreAnswer } = require("../services/answerEvaluator");
 
 async function getLeaderboard(gameId) {
@@ -188,19 +189,10 @@ function registerGameSocket(io) {
         timerEndsAt: liveGame.timerEndsAt,
       });
 
-      if (liveGame.timerTimeout) clearTimeout(liveGame.timerTimeout);
-      liveGame.timerTimeout = setTimeout(() => {
-        if (!liveGame.currentQuestion || liveGame.currentQuestionStatus !== "active") return;
-        liveGame.currentQuestionStatus = "closed";
-        liveGame.timerEndsAt = null;
-        liveGame.timerTimeout = null;
-        io.to(`game:${gameCode}`).emit("question:closed", { questionId: liveGame.currentQuestion.id, reason: "timer" });
-        io.to(`host:${gameCode}`).emit("question:status", {
-          questionId: liveGame.currentQuestion.id,
-          status: "closed",
-          reason: "timer",
-        });
-      }, Math.floor(seconds) * 1000);
+      scheduleQuestionClose(io, gameCode, async (game) => {
+        await emitLeaderboard(io, gameCode, game.id);
+        await emitPlayerStatus(io, gameCode);
+      });
     });
 
     socket.on("player:join", async ({ gameCode, playerId, sessionToken }) => {
@@ -241,7 +233,7 @@ function registerGameSocket(io) {
         return;
       }
       if (liveGame.currentQuestion.type === "buzz") return;
-      if (liveGame.currentQuestionStatus !== "active") {
+      if (liveGame.currentQuestionStatus !== "active" || (liveGame.timerEndsAt && Date.now() >= liveGame.timerEndsAt)) {
         socket.emit("answer:rejected", { reason: "question_closed", message: "Вопрос уже завершен" });
         return;
       }
@@ -313,7 +305,7 @@ function registerGameSocket(io) {
     socket.on("buzz:press", async ({ gameCode, playerId }) => {
       const liveGame = ensureGame(gameCode);
       if (!liveGame.currentQuestion || liveGame.currentQuestion.type !== "buzz") return;
-      if (liveGame.currentQuestionStatus !== "active") {
+      if (liveGame.currentQuestionStatus !== "active" || (liveGame.timerEndsAt && Date.now() >= liveGame.timerEndsAt)) {
         socket.emit("answer:rejected", { reason: "question_closed", message: "Вопрос уже завершен" });
         return;
       }
@@ -327,15 +319,17 @@ function registerGameSocket(io) {
       const question = liveGame.currentQuestion;
       const sessionId = liveGame.currentSessionId;
       const scoreDelta = scoreAnswer(question, true);
+      const answerKey = `${question.id}:${playerId}`;
+      liveGame.answers.set(answerKey, { pending: true });
       liveGame.buzzWinnerPlayerId = playerId;
 
       const game = await get("SELECT id FROM games WHERE code = ?", [gameCode]);
       if (!game) {
         liveGame.buzzWinnerPlayerId = null;
+        liveGame.answers.delete(answerKey);
         return;
       }
 
-      const answerKey = `${question.id}:${playerId}`;
       liveGame.answers.set(answerKey, { answer: { buzz: true }, isCorrect: true, scoreDelta });
 
       await run("UPDATE players SET score = score + ? WHERE id = ? AND game_id = ?", [

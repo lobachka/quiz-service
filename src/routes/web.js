@@ -111,7 +111,14 @@ function buildQuestionPayload(type, body, round = null) {
       return { error: "Для типа number укажите корректное число" };
     }
 
-    return { payload: { ...common, correctNumber } };
+    const stepText = String(body.scoringStep ?? "").trim();
+    if (!stepText) return { payload: { ...common, correctNumber } };
+
+    const scoringStep = Number(stepText);
+    if (!Number.isFinite(scoringStep) || scoringStep <= 0) {
+      return { error: "Шаг должен быть числом больше нуля" };
+    }
+    return { payload: { ...common, correctNumber, scoringStep } };
   }
 
   if (type === "buzz") return { payload: common };
@@ -667,7 +674,7 @@ router.post("/admin/games/:id/rounds/:roundId/update", requireAdmin, async (req,
   if (!round) return res.status(404).render("error", { message: "Раунд не найден" });
 
   const name = String(req.body.name || "").trim().slice(0, 120);
-  const questionType = String(req.body.questionType || "").trim();
+  const questionType = String(req.body.questionType || round.question_type || "abcd").trim();
   const settings = parseRoundSettings(req.body);
   if (!name) return res.status(400).render("error", { message: "Введите название раунда" });
   if (!["abcd", "text", "quiz", "number", "buzz"].includes(questionType)) {
@@ -693,7 +700,7 @@ router.post("/admin/games/:id/rounds/:roundId/save", requireAdmin, async (req, r
 
     const roundForm = req.body.settings || {};
     const name = String(roundForm.name || "").trim().slice(0, 120);
-    const questionType = String(roundForm.questionType || "").trim();
+    const questionType = String(roundForm.questionType || round.question_type || "abcd").trim();
     if (!name) return res.status(400).json({ error: "Введите название раунда" });
     if (!["abcd", "text", "quiz", "number", "buzz"].includes(questionType)) {
       return res.status(400).json({ error: "Выберите корректный тип вопросов раунда" });

@@ -167,6 +167,7 @@
   }
 
   function formatAnswer(question, answer) {
+    if (answer?.timedOut) return 'Время вышло';
     if (!question) return '—';
     if (question.type === 'abcd') {
       const idx = Number(answer && answer.optionIndex);
@@ -175,7 +176,7 @@
       return optionLetter(idx) + '. ' + optionText;
     }
     if (question.type === 'text' || question.type === 'quiz') return String(answer && answer.text || '—');
-    if (question.type === 'number') return String(answer && answer.number || '—');
+    if (question.type === 'number') return String(answer?.number ?? '—');
     return JSON.stringify(answer || {});
   }
 
@@ -190,7 +191,7 @@
     return rows.map((item) => '<tr>'
       + '<td>' + findPlayerName(item.playerId) + '</td>'
       + '<td>' + formatAnswer(question, item.answer) + '</td>'
-      + '<td>' + (item.isCorrect ? '✅ верно' : '❌ неверно') + '</td>'
+      + '<td>' + (item.isCorrect ? '✅ верно' : (item.scoreDelta > 0 ? 'Близкий ответ (+' + Number(item.scoreDelta) + ')' : '❌ неверно')) + '</td>'
       + '<td><input type="checkbox" class="answer-override" data-player-id="' + item.playerId + '" ' + (item.manualAccepted ? 'checked' : '') + ' /></td>'
       + '</tr>').join('');
   }
@@ -403,7 +404,7 @@
   socket.on('answer:override', (data) => {
     const rows = answersByQuestion.get(data.questionId) || [];
     const item = rows.find((r) => Number(r.playerId) === Number(data.playerId));
-    if (item) { item.manualAccepted = Boolean(data.accepted); item.isCorrect = Boolean(data.accepted); }
+    if (item) { item.manualAccepted = Boolean(data.accepted); item.isCorrect = Boolean(data.accepted); item.scoreDelta = data.scoreDelta; }
     renderQuestionRibbon();
   });
 
@@ -422,7 +423,7 @@
 
   socket.on('leaderboard:update', ({ leaderboard }) => {
     const scoreMap = new Map(leaderboard.map((row) => [row.playerId || row.id, row.score]));
-    livePlayers = livePlayers.map((player) => ({ ...player, score: scoreMap.get(player.id) || player.score || 0 }));
+    livePlayers = livePlayers.map((player) => ({ ...player, score: scoreMap.get(player.id) ?? player.score ?? 0 }));
     renderPlayersScoreTable();
   });
 

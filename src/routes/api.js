@@ -5,6 +5,8 @@ const { ensureGame, getQuestionDisplayPayload, resetQuestionState, clearQuestion
 const { ensureExtendedGameSchema } = require("../services/schemaGuard");
 const { getCorrectAnswerText, scoreAnswer } = require("../services/answerEvaluator");
 
+const { closeCurrentQuestion, scheduleQuestionClose } = require("../services/questionTimer");
+
 const router = express.Router();
 
 function requireAdmin(req, res, next) {
@@ -89,34 +91,6 @@ function hydrateQuestionRow(row) {
   };
 }
 
-function closeCurrentQuestion(io, gameCode, reason = "manual") {
-  const liveGame = ensureGame(gameCode);
-  if (!liveGame.currentQuestion || liveGame.currentQuestionStatus === "closed") return false;
-
-  clearQuestionTimer(gameCode);
-  liveGame.currentQuestionStatus = "closed";
-  liveGame.timerEndsAt = null;
-
-  io.to(`game:${gameCode}`).emit("question:closed", { questionId: liveGame.currentQuestion.id, reason });
-  io.to(`host:${gameCode}`).emit("question:status", {
-    questionId: liveGame.currentQuestion.id,
-    status: "closed",
-    reason,
-  });
-  return true;
-}
-
-function scheduleQuestionClose(io, gameCode) {
-  const liveGame = ensureGame(gameCode);
-  clearQuestionTimer(gameCode);
-  if (!liveGame.timerEndsAt || liveGame.currentQuestionStatus !== "active") return;
-
-  const delayMs = Math.max(0, liveGame.timerEndsAt - Date.now());
-  liveGame.timerTimeout = setTimeout(() => {
-    closeCurrentQuestion(io, gameCode, "timer");
-  }, delayMs);
-}
-
 async function emitSessionLeaderboard(io, game, sessionId) {
   const rounds = await all(
     "SELECT id, name FROM rounds WHERE game_id = ? ORDER BY sort_order ASC, id ASC",
@@ -159,6 +133,7 @@ async function emitSessionLeaderboard(io, game, sessionId) {
     detailedLeaderboard,
     rounds,
   });
+  io.to(`host:${game.code}`).emit("player:round-scores", { rows: roundScores });
 }
 
 async function emitRoundScoreSummary(io, game, sessionId, roundId) {
@@ -225,7 +200,7 @@ async function startQuestion(io, game, roundId) {
     status: liveGame.currentQuestionStatus,
     reason: "started",
   });
-  scheduleQuestionClose(io, game.code);
+  scheduleQuestionClose(io, game.code, (scoredGame, sessionId) => emitSessionLeaderboard(io, scoredGame, sessionId));
 
   return { ok: true, questionId: question.id, roundId: liveGame.activeRoundId };
 }
@@ -265,7 +240,7 @@ async function showQuestionById(io, game, roundId, questionId) {
     reason: "shown_by_host",
     timerEndsAt: liveGame.timerEndsAt,
   });
-  scheduleQuestionClose(io, game.code);
+  scheduleQuestionClose(io, game.code, (scoredGame, sessionId) => emitSessionLeaderboard(io, scoredGame, sessionId));
   return { ok: true, questionId: question.id, roundId: liveGame.activeRoundId };
 }
 
@@ -280,6 +255,7 @@ function emitAnswerResultsForCurrentQuestion(io, gameCode, liveGame) {
       questionId,
       isCorrect: Boolean(value.isCorrect),
       scoreDelta: Number(value.scoreDelta || 0),
+      timedOut: Boolean(value.answer?.timedOut),
       reveal: true,
     });
   });
@@ -484,6 +460,8 @@ router.post("/admin/games/:id/reveal-answer", requireAdmin, async (req, res) => 
 
   const io = req.app.get("io");
   const question = liveGame.currentQuestion;
+  await liveGame.questionSettlement;
+  if (liveGame.currentQuestion !== question) return res.status(409).json({ error: "Вопрос уже изменился" });
   const payload = question.payload || {};
   const answerAudioUrl = String(payload.audioAnswerUrl || "").trim();
   const answerVideoUrl = String(payload.videoAnswerUrl || "").trim();
@@ -545,7 +523,7 @@ router.post("/admin/games/:id/answers/override", requireAdmin, async (req, res) 
   const cached = liveGame.answers.get(key) || {};
   liveGame.answers.set(key, { ...cached, isCorrect: accepted, scoreDelta: targetScore });
 
-  req.app.get("io").to(`host:${game.code}`).emit("answer:override", { questionId, playerId, accepted });
+  req.app.get("io").to(`host:${game.code}`).emit("answer:override", { questionId, playerId, accepted, scoreDelta: targetScore });
   await emitSessionLeaderboard(req.app.get("io"), game, liveGame.currentSessionId);
   return res.json({ ok: true });
 });
@@ -651,7 +629,8 @@ router.post("/admin/games/:id/timer/start", requireAdmin, async (req, res) => {
     durationMs: Math.floor(seconds) * 1000,
   });
   emitHostTimerState(req.app.get("io"), game.code, liveGame, "timer_started");
-  scheduleQuestionClose(req.app.get("io"), game.code);
+  const io = req.app.get("io");
+  scheduleQuestionClose(io, game.code, (scoredGame, sessionId) => emitSessionLeaderboard(io, scoredGame, sessionId));
   res.json({ ok: true, timerEndsAt: liveGame.timerEndsAt });
 });
 
