@@ -1,6 +1,5 @@
 const { run, get, all } = require("../db");
 const { getQuestionDisplayPayload, ensureGame } = require("../services/gameState");
-const { scheduleQuestionClose } = require("../services/questionTimer");
 const { evaluateAnswer, scoreAnswer } = require("../services/answerEvaluator");
 
 async function getLeaderboard(gameId, sessionId) {
@@ -103,7 +102,6 @@ function emitCurrentQuestion(socket, gameCode) {
     type: liveGame.currentQuestion.type,
     title: liveGame.currentQuestion.title,
     payload: getQuestionDisplayPayload(liveGame.currentQuestion),
-    mediaStarted: liveGame.questionMediaStarted,
     status: liveGame.currentQuestionStatus,
     timerEndsAt: liveGame.timerEndsAt,
   });
@@ -150,47 +148,6 @@ function registerGameSocket(io) {
       socket.emit("screen:joined", { ok: true });
     });
 
-    socket.on("question:media:playing", ({ gameCode, questionId } = {}) => {
-      if (!socket.rooms.has(`screen:${gameCode}`)) return;
-      const liveGame = ensureGame(gameCode);
-      if (liveGame.currentQuestionStatus !== "active" || liveGame.currentQuestion?.id !== questionId
-        || liveGame.questionMediaStarted || liveGame.timerEndsAt) return;
-      const payload = liveGame.currentQuestion.payload || {};
-      const hasMedia = payload.audioQuestionUrl || payload.videoQuestionUrl
-        || (["audio", "video"].includes(payload.mediaType) && payload.mediaUrl);
-      if (!hasMedia) return;
-
-      liveGame.questionMediaStarted = true;
-      io.to(`game:${gameCode}`).emit("question:media:playing", { questionId });
-    });
-
-    socket.on("question:media:ended", async ({ gameCode, questionId, role, mediaType }) => {
-      if (role !== "question" || (mediaType !== "video" && mediaType !== "audio")) return;
-      const liveGame = ensureGame(gameCode);
-      if (!liveGame.currentQuestion || liveGame.currentQuestionStatus !== "active") return;
-      if (Number(liveGame.currentQuestion.id) !== Number(questionId)) return;
-      if (liveGame.timerEndsAt) return;
-      const seconds = Number(liveGame.currentQuestion.payload && liveGame.currentQuestion.payload.timeLimitSec || 0);
-      if (!Number.isFinite(seconds) || seconds <= 0) return;
-
-      liveGame.timerEndsAt = Date.now() + Math.floor(seconds) * 1000;
-      io.to(`game:${gameCode}`).emit("question:timer", {
-        timerEndsAt: liveGame.timerEndsAt,
-        durationMs: Math.floor(seconds) * 1000,
-      });
-      io.to(`host:${gameCode}`).emit("question:status", {
-        questionId: liveGame.currentQuestion.id,
-        status: liveGame.currentQuestionStatus,
-        reason: mediaType === "audio" ? "timer_started_after_audio" : "timer_started_after_video",
-        timerEndsAt: liveGame.timerEndsAt,
-      });
-
-      scheduleQuestionClose(io, gameCode, async (game) => {
-        await emitLeaderboard(io, gameCode, game.id);
-        await emitPlayerStatus(io, gameCode);
-      });
-    });
-
     socket.on("player:join", async ({ gameCode, playerId, sessionToken }) => {
       const player = await get(
         `SELECT p.*, g.code AS game_code
@@ -219,6 +176,7 @@ function registerGameSocket(io) {
       await emitLeaderboard(io, gameCode, player.game_id);
 
       socket.emit("player:joined", { ok: true, player: { id: player.id, name: player.name } });
+      socket.emit("screen:state", liveGame.screen);
       emitCurrentQuestion(socket, gameCode);
     });
 

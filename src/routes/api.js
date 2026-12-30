@@ -21,7 +21,6 @@ function buildQuestionPublicData(question, liveGame) {
     type: question.type,
     title: question.title,
     payload: getQuestionDisplayPayload(liveGame.currentQuestion),
-    mediaStarted: liveGame.questionMediaStarted,
     status: liveGame.currentQuestionStatus,
     timerEndsAt: liveGame.timerEndsAt,
   };
@@ -36,7 +35,7 @@ function emitScreenCue(io, gameCode, cue) {
 }
 
 function emitQuestionState(io, gameCode, question, liveGame) {
-  Object.assign(liveGame.screen, { showQr: false, showLeaderboard: false, intro: null });
+  Object.assign(liveGame.screen, { showQr: false, showLeaderboard: false, intro: null, questionHidden: false });
   emitScreenState(io, gameCode, liveGame);
   io.to(`game:${gameCode}`).emit("question:show", buildQuestionPublicData(question, liveGame));
 }
@@ -64,27 +63,9 @@ function showScreenIntro(io, gameCode, details) {
     showWinners: false,
     showRoundScores: false,
     intro: { ...details, id: crypto.randomUUID() },
+    questionHidden: false,
   });
   emitScreenState(io, gameCode, liveGame);
-}
-
-function hasQuestionVideo(payload) {
-  if (!payload || typeof payload !== "object") return false;
-  const questionVideoUrl = String(payload.videoQuestionUrl || "").trim();
-  if (questionVideoUrl) return true;
-  const legacyMediaType = payload.mediaType === "video" ? "video" : "";
-  const legacyMediaUrl = String(payload.mediaUrl || "").trim();
-  return Boolean(legacyMediaType && legacyMediaUrl);
-}
-
-function hasQuestionMedia(payload) {
-  if (!payload || typeof payload !== "object") return false;
-  const questionVideoUrl = String(payload.videoQuestionUrl || "").trim();
-  const questionAudioUrl = String(payload.audioQuestionUrl || "").trim();
-  if (questionVideoUrl || questionAudioUrl) return true;
-  const legacyMediaType = payload.mediaType === "audio" || payload.mediaType === "video" ? payload.mediaType : "";
-  const legacyMediaUrl = String(payload.mediaUrl || "").trim();
-  return Boolean(legacyMediaType && legacyMediaUrl);
 }
 
 function hydrateQuestionRow(row) {
@@ -94,6 +75,8 @@ function hydrateQuestionRow(row) {
   } catch (_) {
     payload = {};
   }
+  const timeLimitSec = Number(payload.timeLimitSec);
+  payload.timeLimitSec = Number.isFinite(timeLimitSec) && timeLimitSec > 0 ? timeLimitSec : 15;
   return {
     id: row.id,
     roundId: row.round_id,
@@ -204,11 +187,8 @@ async function startQuestion(io, game, roundId) {
 
   resetQuestionState(game.code);
   liveGame.currentQuestion = hydrateQuestionRow(question);
-  const { payload } = liveGame.currentQuestion;
   liveGame.currentQuestionStatus = "active";
-  liveGame.timerEndsAt = hasQuestionMedia(payload)
-    ? null
-    : (payload.timeLimitSec ? Date.now() + Number(payload.timeLimitSec) * 1000 : null);
+  liveGame.timerEndsAt = Date.now() + liveGame.currentQuestion.payload.timeLimitSec * 1000;
 
   emitQuestionState(io, game.code, question, liveGame);
   io.to(`host:${game.code}`).emit("question:status", {
@@ -245,9 +225,7 @@ async function showQuestionById(io, game, roundId, questionId) {
   liveGame.roundQuestionIndex = targetIndex;
   liveGame.currentQuestion = question;
   liveGame.currentQuestionStatus = "active";
-  liveGame.timerEndsAt = hasQuestionMedia(question.payload)
-    ? null
-    : (question.payload.timeLimitSec ? Date.now() + Number(question.payload.timeLimitSec) * 1000 : null);
+  liveGame.timerEndsAt = Date.now() + question.payload.timeLimitSec * 1000;
 
   emitQuestionState(io, game.code, question, liveGame);
   io.to(`host:${game.code}`).emit("question:status", {
@@ -437,6 +415,8 @@ router.post("/admin/games/:id/close-question", requireAdmin, async (req, res) =>
   closeCurrentQuestion(io, game.code, "host");
   liveGame.currentQuestion = null;
   io.to(`game:${game.code}`).emit("question:hidden", { questionId });
+  liveGame.screen.questionHidden = true;
+  emitScreenState(io, game.code, liveGame);
   emitScreenCue(io, game.code, "question-played");
   return res.json({ ok: true, closed: true });
 });
@@ -646,6 +626,7 @@ router.post("/admin/games/:id/finish-round", requireAdmin, async (req, res) => {
     showWinners: false,
     showRoundScores: false,
     intro: null,
+    questionHidden: false,
   });
   await emitSessionLeaderboard(io, game, sessionId);
   emitScreenState(io, game.code, liveGame);
@@ -698,6 +679,7 @@ router.post("/admin/games/:id/screen", requireAdmin, async (req, res) => {
   if (!allowed.includes(key)) return res.status(400).json({ error: "Unsupported key" });
 
   liveGame.screen.intro = null;
+  liveGame.screen.questionHidden = false;
   if (key === "showQr" || key === "showLeaderboard") {
     const nextValue = !liveGame.screen[key];
     liveGame.screen.showQr = false;

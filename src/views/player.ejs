@@ -32,7 +32,7 @@
     let selectedOptionIndex = null;
     let activeTimerDurationMs = 0;
     let isTimerExpired = false;
-    let waitingForQuestionMedia = false;
+    let showingIntroText = false;
 
     function enableFullscreen() {
       if (document.fullscreenElement || !document.documentElement.requestFullscreen) return;
@@ -48,12 +48,11 @@
     });
 
     socket.on('question:show', (question) => {
+      showingIntroText = false;
       currentQuestion = question;
       selectedOptionIndex = null;
       isTimerExpired = false;
       activeTimerDurationMs = Number(question.payload && question.payload.timeLimitSec ? question.payload.timeLimitSec * 1000 : 0);
-      waitingForQuestionMedia = question.status === 'active' && hasQuestionMedia(question.payload)
-        && !question.mediaStarted && !question.timerEndsAt;
       renderQuestion(question);
     });
 
@@ -73,18 +72,25 @@
       questionTitle.textContent = 'Ожидание следующего вопроса… / Waiting for the next question…';
     });
 
-    function unlockMediaQuestionInputs() {
-      if (!waitingForQuestionMedia) return;
-      waitingForQuestionMedia = false;
-      if (!canSubmit(currentQuestion)) return;
-      root.querySelectorAll('button, input').forEach((element) => { element.disabled = false; });
-    }
-
-    socket.on('question:media:playing', ({ questionId }) => {
-      if (currentQuestion?.id === questionId) unlockMediaQuestionInputs();
+    socket.on('screen:state', ({ intro }) => {
+      if (!intro && !showingIntroText) return;
+      showingIntroText = Boolean(intro);
+      currentQuestion = null;
+      stopTimer();
+      root.replaceChildren();
+      answerResultBox.style.display = 'none';
+      questionTitle.textContent = intro
+        ? (intro.roundNumber ? 'Раунд ' + intro.roundNumber + ' / Round ' + intro.roundNumber + ' — ' : '') + intro.name
+        : 'Ожидание следующего вопроса… / Waiting for the next question…';
+      if (intro?.description) {
+        const description = document.createElement('p');
+        description.textContent = intro.description;
+        root.appendChild(description);
+      }
     });
 
     socket.on('game:finished', () => {
+      showingIntroText = false;
       currentQuestion = null;
       stopTimer();
       root.replaceChildren();
@@ -96,7 +102,6 @@
       if (!currentQuestion) return;
       if (durationMs) activeTimerDurationMs = Number(durationMs);
       currentQuestion.timerEndsAt = timerEndsAt;
-      if (timerEndsAt) unlockMediaQuestionInputs();
       startTimer(timerEndsAt || null, activeTimerDurationMs);
     });
 
@@ -171,18 +176,9 @@
     }
 
 
-    function hasQuestionMedia(payload) {
-      if (!payload) return false;
-      const videoQuestionUrl = String(payload.videoQuestionUrl || '').trim();
-      const audioQuestionUrl = String(payload.audioQuestionUrl || '').trim();
-      if (videoQuestionUrl || audioQuestionUrl) return true;
-      const legacyMediaType = payload.mediaType === 'audio' || payload.mediaType === 'video' ? payload.mediaType : '';
-      const legacyMediaUrl = String(payload.mediaUrl || '').trim();
-      return Boolean(legacyMediaType && legacyMediaUrl);
-    }
     function canSubmit(question) {
       if (!question || question.status !== 'active') return false;
-      return !waitingForQuestionMedia && !answeredQuestionIds.has(question.id);
+      return !isTimerExpired && !answeredQuestionIds.has(question.id);
     }
 
     function renderQuestionImage(payload) {

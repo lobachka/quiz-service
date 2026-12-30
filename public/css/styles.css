@@ -19,6 +19,15 @@ body.game-screen-leaderboard {
   background: #0f2a5c;
 }
 
+body.game-screen-question-hidden {
+  background: radial-gradient(ellipse at center, #2458a6 0%, #142e62 55%, #0b1535 100%);
+}
+
+.game-screen-question-hidden #question-block {
+  background: transparent;
+  box-shadow: none;
+}
+
 .game-screen .fullscreen-stage {
   box-sizing: border-box;
   min-height: 100dvh;
