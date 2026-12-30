@@ -11,14 +11,14 @@
   <div class="container row">
     <a href="/" class="brand">Quiz Service</a>
     <nav class="nav">
-      <a href="/">Главная</a>
+      <a href="/"><%= typeof bilingual !== 'undefined' && bilingual ? 'Главная / Home' : 'Главная' %></a>
       <% if (user) { %>
         <a href="/admin/dashboard">Админка</a>
         <form action="/admin/logout" method="post" style="display:inline">
           <button class="link-button" type="submit">Выход</button>
         </form>
       <% } else { %>
-        <a href="/admin/login">Вход</a>
+        <a href="/admin/login"><%= typeof bilingual !== 'undefined' && bilingual ? 'Вход / Sign in' : 'Вход' %></a>
       <% } %>
     </nav>
   </div>

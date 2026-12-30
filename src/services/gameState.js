@@ -19,6 +19,7 @@ function ensureGame(code) {
       code,
       status: "lobby",
       currentSessionId: null,
+      finalSessionId: null,
       activeRoundId: null,
       roundQuestionIndex: -1,
       currentQuestion: null,
@@ -58,6 +59,7 @@ function resetQuestionState(code) {
 function resetSessionState(code, { keepPlayers = false } = {}) {
   const game = ensureGame(code);
   resetQuestionState(code);
+  game.finalSessionId = null;
   game.activeRoundId = null;
   game.roundQuestionIndex = -1;
   game.currentQuestion = null;

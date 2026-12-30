@@ -31,6 +31,10 @@ function emitScreenState(io, gameCode, liveGame) {
   io.to(`game:${gameCode}`).emit("screen:state", liveGame.screen);
 }
 
+function emitScreenCue(io, gameCode, cue) {
+  io.to(`screen:${gameCode}`).emit("screen:cue", { cue });
+}
+
 function emitQuestionState(io, gameCode, question, liveGame) {
   io.to(`game:${gameCode}`).emit("question:show", buildQuestionPublicData(question, liveGame));
 }
@@ -99,7 +103,7 @@ function hydrateQuestionRow(row) {
   };
 }
 
-async function emitSessionLeaderboard(io, game, sessionId) {
+async function emitSessionLeaderboard(io, game, sessionId, isFinal = false) {
   const rounds = await all(
     "SELECT id, name FROM rounds WHERE game_id = ? ORDER BY sort_order ASC, id ASC",
     [game.id]
@@ -140,6 +144,7 @@ async function emitSessionLeaderboard(io, game, sessionId) {
     leaderboard: players.map((player, index) => ({ ...player, place: index + 1 })),
     detailedLeaderboard,
     rounds,
+    isFinal,
   });
   io.to(`host:${game.code}`).emit("player:round-scores", { rows: roundScores });
 }
@@ -436,6 +441,7 @@ router.post("/admin/games/:id/close-question", requireAdmin, async (req, res) =>
   closeCurrentQuestion(io, game.code, "host");
   liveGame.currentQuestion = null;
   io.to(`game:${game.code}`).emit("question:hidden", { questionId });
+  emitScreenCue(io, game.code, "question-played");
   return res.json({ ok: true, closed: true });
 });
 
@@ -444,25 +450,34 @@ router.post("/admin/games/:id/finish", requireAdmin, async (req, res) => {
   const game = await get("SELECT * FROM games WHERE id = ?", [req.params.id]);
   if (!game) return res.status(404).json({ error: "Game not found" });
 
+  const sessionId = game.current_session_id;
+  if (!sessionId) return res.status(400).json({ error: "Нет активной игры" });
+
   const io = req.app.get("io");
-  closeCurrentQuestion(io, game.code, "finish");
-
-  if (game.current_session_id) {
-    await run(
-      "UPDATE game_sessions SET status = 'finished', ended_at = CURRENT_TIMESTAMP WHERE id = ?",
-      [game.current_session_id]
-    );
-  }
-  await run("UPDATE games SET status = 'draft', current_session_id = NULL WHERE id = ?", [game.id]);
-
   const liveGame = ensureGame(game.code);
+  closeCurrentQuestion(io, game.code, "finish");
+  await liveGame.questionSettlement;
+
+  const finished = await run(
+    "UPDATE games SET status = 'draft', current_session_id = NULL WHERE id = ? AND current_session_id = ?",
+    [game.id, sessionId]
+  );
+  if (!finished.changes) return res.status(409).json({ error: "Игровая сессия уже изменилась" });
+  await run(
+    "UPDATE game_sessions SET status = 'finished', ended_at = CURRENT_TIMESTAMP WHERE id = ?",
+    [sessionId]
+  );
+
+  resetSessionState(game.code);
   liveGame.status = "finished";
   liveGame.currentSessionId = null;
-  resetSessionState(game.code);
-  emitScreenState(io, game.code, liveGame);
-
+  liveGame.finalSessionId = sessionId;
+  liveGame.screen.showQr = false;
+  liveGame.screen.showLeaderboard = true;
   io.to(`game:${game.code}`).emit("game:finished", { reason: "host_finish" });
-
+  await emitSessionLeaderboard(io, game, sessionId, true);
+  emitScreenState(io, game.code, liveGame);
+  emitScreenCue(io, game.code, "game-finished");
   res.json({ ok: true });
 });
 
@@ -617,20 +632,28 @@ router.post("/admin/games/:id/finish-round", requireAdmin, async (req, res) => {
   if (!game) return res.status(404).json({ error: "Game not found" });
 
   const liveGame = ensureGame(game.code);
-  if (!liveGame.currentSessionId || !liveGame.activeRoundId) {
-    return res.status(400).json({ error: "Нет активного раунда" });
-  }
+  const sessionId = liveGame.currentSessionId;
+  const roundId = Number(req.body?.roundId || liveGame.activeRoundId);
+  if (!sessionId || !roundId) return res.status(400).json({ error: "Нет активного раунда" });
+  const round = await get("SELECT id FROM rounds WHERE id = ? AND game_id = ?", [roundId, game.id]);
+  if (!round) return res.status(400).json({ error: "Раунд не найден" });
 
-  closeCurrentQuestion(req.app.get("io"), game.code, "finish_round");
-  await emitRoundScoreSummary(req.app.get("io"), game, liveGame.currentSessionId, liveGame.activeRoundId);
-  liveGame.screen.showQr = false;
-  liveGame.screen.showLeaderboard = true;
-  liveGame.screen.intro = null;
-  liveGame.screen.showPlayers = false;
-  liveGame.screen.showWinners = false;
-  liveGame.screen.showRoundScores = false;
-  emitScreenState(req.app.get("io"), game.code, liveGame);
-  await emitSessionLeaderboard(req.app.get("io"), game, liveGame.currentSessionId);
+  const io = req.app.get("io");
+  closeCurrentQuestion(io, game.code, "finish_round");
+  await liveGame.questionSettlement;
+  if (liveGame.currentSessionId !== sessionId) return res.status(409).json({ error: "Игровая сессия уже изменилась" });
+  await emitRoundScoreSummary(io, game, sessionId, round.id);
+  Object.assign(liveGame.screen, {
+    showQr: false,
+    showLeaderboard: true,
+    showPlayers: false,
+    showWinners: false,
+    showRoundScores: false,
+    intro: null,
+  });
+  await emitSessionLeaderboard(io, game, sessionId);
+  emitScreenState(io, game.code, liveGame);
+  emitScreenCue(io, game.code, "round-finished");
   res.json({ ok: true });
 });
 

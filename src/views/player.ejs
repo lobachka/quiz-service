@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Игрок</title>
+  <title>Игрок / Player</title>
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
 <body class="fullscreen-page">
   <main class="fullscreen-stage">
     <section class="card fullscreen-card" id="player-question">
-      <h2 id="question-title">Ожидание начала игры...</h2>
+      <h2 id="question-title">Ожидание начала игры… / Waiting for the game to start…</h2>
       <div class="timer-strip"><div id="player-timer-fill" class="timer-strip-fill"></div></div>
       <div id="answer-result" class="notice" style="display:none"></div>
       <div id="player-content"></div>
@@ -70,7 +70,7 @@
       stopTimer();
       root.replaceChildren();
       answerResultBox.style.display = 'none';
-      questionTitle.textContent = 'Ожидание следующего вопроса…';
+      questionTitle.textContent = 'Ожидание следующего вопроса… / Waiting for the next question…';
     });
 
     function unlockMediaQuestionInputs() {
@@ -84,6 +84,14 @@
       if (currentQuestion?.id === questionId) unlockMediaQuestionInputs();
     });
 
+    socket.on('game:finished', () => {
+      currentQuestion = null;
+      stopTimer();
+      root.replaceChildren();
+      answerResultBox.style.display = 'none';
+      questionTitle.textContent = 'Игра завершена / Game over';
+    });
+
     socket.on('question:timer', ({ timerEndsAt, durationMs }) => {
       if (!currentQuestion) return;
       if (durationMs) activeTimerDurationMs = Number(durationMs);
@@ -92,66 +100,32 @@
       startTimer(timerEndsAt || null, activeTimerDurationMs);
     });
 
-    socket.on('question:answer', ({ questionId, type, payload }) => {
-      if (currentQuestion?.id !== questionId) return;
-      answerResultBox.style.display = 'block';
-      answerResultBox.classList.remove('answer-result-highlight');
-      answerResultBox.innerText = 'Смотри ответ на экране';
-      if (type === 'abcd' && payload && Number.isInteger(Number(payload.correct))) {
-        const correctIndex = Number(payload.correct);
-        root.querySelectorAll('[data-option-index]').forEach((node) => {
-          if (Number(node.dataset.optionIndex) === correctIndex) {
-            node.classList.add('option-plate-correct');
-            node.classList.add('option-plate-correct-animate');
-            setTimeout(() => node.classList.remove('option-plate-correct-animate'), 900);
-          }
-        });
-      }
-    });
-
     socket.on('buzz:winner', ({ playerId }) => {
       const div = document.createElement('div');
       div.className = 'notice';
-      div.innerText = playerId === player.id ? 'Вы нажали первым!' : 'Кто-то уже нажал первым';
+      div.innerText = playerId === player.id ? 'Вы нажали первым! / You buzzed in first!' : 'Кто-то уже нажал первым / Another player buzzed in first';
       root.appendChild(div);
       lockInputs();
     });
 
-    socket.on('answer:result', ({ questionId, isCorrect, scoreDelta, reveal, pendingReveal, timedOut }) => {
+    socket.on('answer:result', ({ questionId, isCorrect, scoreDelta, reveal, pendingReveal }) => {
       answeredQuestionIds.add(questionId);
-      if (pendingReveal || currentQuestion?.id !== questionId) return;
-      answerResultBox.innerHTML = '';
-      answerResultBox.classList.remove('answer-result-highlight');
-      if (reveal && (scoreDelta !== 0 || timedOut)) {
-        answerResultBox.style.display = 'block';
-        if (scoreDelta <= 0) {
-          const message = timedOut ? 'Время вышло.' : 'Неправильный ответ.';
-          answerResultBox.textContent = scoreDelta < 0 ? message + ' Штраф: −' + Math.abs(scoreDelta) : message;
-        } else {
-          answerResultBox.classList.add('answer-result-highlight');
-          const bonus = document.createElement('span');
-          bonus.className = 'score-bonus-pop';
-          bonus.textContent = '+' + scoreDelta;
-          const label = document.createElement('strong');
-          label.textContent = isCorrect ? ' Правильный ответ!' : ' Баллы за близкий ответ';
-          answerResultBox.append(bonus, label);
-          setTimeout(() => {
-            if (!answerResultBox.contains(bonus)) return;
-            bonus.remove();
-            answerResultBox.classList.remove('answer-result-highlight');
-            answerResultBox.style.display = 'none';
-          }, 4500);
-        }
-      } else {
-        answerResultBox.style.display = 'none';
-      }
+      if (pendingReveal || currentQuestion?.id !== questionId || !reveal) return;
+
+      const positive = scoreDelta > 0 || isCorrect;
+      const bonus = document.createElement('span');
+      bonus.className = 'player-score-delta';
+      bonus.classList.toggle('player-score-delta-negative', !positive);
+      bonus.textContent = (positive ? '+' : '−') + Math.abs(scoreDelta);
+      answerResultBox.replaceChildren(bonus);
+      answerResultBox.style.display = 'block';
       lockInputs();
     });
 
     socket.on('answer:rejected', ({ reason, message }) => {
       if (reason === 'already_answered' || reason === 'question_closed') return;
       answerResultBox.style.display = 'block';
-      answerResultBox.innerText = message || 'Ответ не принят';
+      answerResultBox.innerText = (message || 'Ответ не принят') + ' / Answer not accepted';
     });
 
     function lockInputs() {
@@ -215,7 +189,7 @@
       if (!payload || !payload.imageUrl) return;
       const image = document.createElement('img');
       image.src = payload.imageUrl;
-      image.alt = 'Изображение вопроса';
+      image.alt = 'Изображение вопроса / Question image';
       image.className = 'question-media';
       root.appendChild(image);
     }
@@ -232,7 +206,7 @@
       root.innerHTML = '';
       answerResultBox.style.display = 'none';
       answerResultBox.innerHTML = '';
-      questionTitle.textContent = question.title || 'Вопрос';
+      questionTitle.textContent = question.title || 'Вопрос / Question';
       startTimer(question.timerEndsAt, activeTimerDurationMs);
       renderQuestionImage(question.payload);
 
@@ -267,11 +241,11 @@
       } else if (question.type === 'text' || question.type === 'quiz') {
         const input = document.createElement('input');
         input.type = 'text';
-        input.placeholder = 'Ваш ответ';
+        input.placeholder = 'Ваш ответ / Your answer';
         input.disabled = !submitAllowed;
         const btn = document.createElement('button');
         btn.className = 'button';
-        btn.innerText = 'Ответить';
+        btn.innerText = 'Ответить / Submit answer';
         btn.disabled = !submitAllowed;
         btn.onclick = () => {
           if (!canSubmit(question)) return;
@@ -291,11 +265,11 @@
         input.type = 'number';
         input.required = true;
         input.step = 'any';
-        input.placeholder = 'Введите число';
+        input.placeholder = 'Введите число / Enter a number';
         input.disabled = !submitAllowed;
         const btn = document.createElement('button');
         btn.className = 'button';
-        btn.innerText = 'Ответить';
+        btn.innerText = 'Ответить / Submit answer';
         btn.disabled = !submitAllowed;
         btn.onclick = () => {
           if (!canSubmit(question) || !input.reportValidity()) return;
@@ -313,7 +287,7 @@
       } else if (question.type === 'buzz') {
         const btn = document.createElement('button');
         btn.className = 'button big-button';
-        btn.innerText = 'ЖМИ!';
+        btn.innerText = 'ЖМИ! / BUZZ IN!';
         btn.disabled = !submitAllowed;
         btn.onclick = () => {
           if (!canSubmit(question)) return;

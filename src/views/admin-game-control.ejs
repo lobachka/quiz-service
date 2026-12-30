@@ -342,13 +342,16 @@
     });
     questionRibbon.querySelectorAll('.finish-round').forEach((btn) => {
       btn.onclick = async () => {
-        await post('/api/admin/games/<%= game.id %>/show-round', { roundId: Number(btn.dataset.roundId) });
-        const data = await post('/api/admin/games/<%= game.id %>/finish-round');
+        const data = await post('/api/admin/games/<%= game.id %>/finish-round', { roundId: Number(btn.dataset.roundId) });
         if (data.error) alert(data.error);
       };
     });
     const finishAll = document.getElementById('finish-all-rounds');
-    if (finishAll) finishAll.onclick = async () => { await post('/api/admin/games/<%= game.id %>/finish'); location.reload(); };
+    if (finishAll) finishAll.onclick = async () => {
+      const data = await post('/api/admin/games/<%= game.id %>/finish');
+      if (data.error) alert(data.error);
+      else location.reload();
+    };
   }
 
 
