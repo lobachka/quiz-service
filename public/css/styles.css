@@ -1020,23 +1020,17 @@ details > summary {
   box-shadow:0 12px 28px rgba(0,0,0,.25);
 }
 
-.answer-image-card {
-  box-sizing: border-box;
-  width: fit-content;
-  max-width: 100%;
-  margin: 0 auto 14px;
-  padding: clamp(12px, 2vw, 22px);
+.answer-image-label {
+  margin: 0 0 14px;
   text-align: center;
   font-size: clamp(1.15rem, 3vw, 2rem);
   font-weight: 700;
-  overflow-wrap: anywhere;
-  box-shadow: none;
 }
 
 .answer-image {
   display: block;
   max-width: 100%;
   max-height: 42vh;
-  margin: 10px auto 0;
+  margin: 0 auto 14px;
   object-fit: contain;
 }

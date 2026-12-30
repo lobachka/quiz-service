@@ -243,20 +243,27 @@
         return;
       }
 
-      const card = document.createElement('div');
-      card.className = 'answer-pop-card';
-      card.textContent = text || 'Правильный ответ показан';
       if (imageUrl) {
         const image = document.createElement('img');
         image.className = 'answer-image';
         image.alt = 'Изображение ответа';
         image.src = imageUrl;
-        card.classList.add('answer-image-card');
-        card.appendChild(image);
-        contentEl.querySelector('.question-image-slot').replaceChildren(card);
+        contentEl.querySelector('.question-image-slot').replaceChildren(image);
+        if (type === 'abcd') {
+          hideAnswer();
+          return;
+        }
+        const label = document.createElement('p');
+        label.className = 'answer-image-label';
+        label.textContent = text || 'Правильный ответ показан';
+        image.after(label);
         hideAnswer();
         return;
       }
+
+      const card = document.createElement('div');
+      card.className = 'answer-pop-card';
+      card.textContent = text || 'Правильный ответ показан';
       answerBox.replaceChildren(card);
       answerBox.classList.remove('answer-pop');
       void answerBox.offsetWidth;
