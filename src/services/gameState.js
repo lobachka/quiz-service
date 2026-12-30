@@ -10,6 +10,7 @@ function defaultScreenState() {
     showWinners: false,
     showRoundScores: false,
     intro: null,
+    questionHidden: false,
   };
 }
 
@@ -24,7 +25,6 @@ function ensureGame(code) {
       roundQuestionIndex: -1,
       currentQuestion: null,
       currentQuestionStatus: "closed",
-      questionMediaStarted: false,
       questionSettlement: null,
       players: new Map(),
       answers: new Map(),
@@ -52,7 +52,6 @@ function resetQuestionState(code) {
   game.buzzWinnerPlayerId = null;
   game.timerEndsAt = null;
   game.currentQuestionStatus = "closed";
-  game.questionMediaStarted = false;
   game.questionSettlement = null;
 }
 

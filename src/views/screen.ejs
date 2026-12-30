@@ -102,7 +102,6 @@
     let preparingSound = false;
     let activeMediaPanel = null;
     let currentQuestionState = null;
-    let pendingTimerAfterMedia = false;
 
     function enableFullscreen() {
       if (document.fullscreenElement || !document.documentElement.requestFullscreen) return;
@@ -160,6 +159,7 @@
       const showIntro = Boolean(intro) && !needsSoundSetup;
       const showQuestion = !showQrOnly && !showLeaderboardOnly && !intro;
 
+      document.body.classList.toggle('game-screen-question-hidden', showQuestion && Boolean(screenState.questionHidden));
       document.body.classList.toggle('game-screen-leaderboard', showLeaderboardOnly && !showQrOnly);
       soundSetup.style.display = needsSoundSetup ? '' : 'none';
       introScreen.hidden = !showIntro;
@@ -183,7 +183,6 @@
     function renderIntro(intro) {
       stopMediaPlayback();
       currentQuestionState = null;
-      pendingTimerAfterMedia = false;
       stopTimer();
       hideTimerControls();
       answerBox.style.display = 'none';
@@ -205,21 +204,16 @@
       stopMediaPlayback();
       showTimerControls();
       renderQuestion(question);
-      pendingTimerAfterMedia = Boolean(question.status === 'active' && hasQuestionMedia(question.payload) && !question.timerEndsAt);
-      if (pendingTimerAfterMedia) playQuestionMediaIfNeeded(question);
-      activeTimerDurationMs = Number(question.payload && question.payload.timeLimitSec ? question.payload.timeLimitSec * 1000 : 0);
-      if (pendingTimerAfterMedia) {
-        stopTimer();
-      } else {
-        startTimer(question.timerEndsAt, activeTimerDurationMs);
-      }
+      activeTimerDurationMs = Number(question.payload?.timeLimitSec || 0) * 1000;
+      startTimer(question.timerEndsAt, activeTimerDurationMs);
+      if (question.status === 'active') playQuestionMediaIfNeeded(question);
     });
 
     socket.on('question:media:start', ({ questionId, mediaType, mediaUrl, role }) => {
       if (!mediaUrl || (mediaType !== 'audio' && mediaType !== 'video')) return;
       const currentQuestionId = Number(contentEl.dataset.questionId || 0);
       if (currentQuestionId !== Number(questionId || 0)) return;
-      startMediaPlayback(mediaType, mediaUrl, role || 'question', questionId);
+      startMediaPlayback(mediaType, mediaUrl, role || 'question');
     });
 
     socket.on('question:answer', ({ questionId, text, type, payload }) => {
@@ -260,16 +254,14 @@
 
     socket.on('question:closed', ({ reason }) => {
       stopTimer();
-      if (reason !== 'reveal_answer') {
+      if (reason !== 'reveal_answer' && reason !== 'timer') {
         stopMediaPlayback();
       }
-      pendingTimerAfterMedia = false;
     });
 
     socket.on('question:hidden', ({ questionId }) => {
       if (currentQuestionState?.id !== questionId) return;
       currentQuestionState = null;
-      pendingTimerAfterMedia = false;
       stopTimer();
       stopMediaPlayback();
       hideTimerControls();
@@ -282,7 +274,6 @@
       if (!currentQuestionState) return;
       if (durationMs) activeTimerDurationMs = Number(durationMs);
       currentQuestionState.timerEndsAt = timerEndsAt;
-      if (timerEndsAt) pendingTimerAfterMedia = false;
       startTimer(timerEndsAt || null, activeTimerDurationMs);
     });
 
@@ -458,7 +449,7 @@
       activeMediaPanel = null;
     }
 
-    function startMediaPlayback(mediaType, mediaUrl, role, questionId) {
+    function startMediaPlayback(mediaType, mediaUrl, role) {
       stopMediaPlayback();
 
       const panel = document.createElement('div');
@@ -501,19 +492,10 @@
       media.onplaying = () => {
         markSoundReady();
         status.hidden = true;
-        if (role === 'question') {
-          socket.emit('question:media:playing', { gameCode: game.code, questionId });
-        }
       };
       media.onerror = showPlaybackError;
       media.onended = () => {
-        if (role === 'cue') {
-          stopMediaPlayback();
-          return;
-        }
-        if (role !== 'question' || !pendingTimerAfterMedia) return;
-        pendingTimerAfterMedia = false;
-        socket.emit('question:media:ended', { gameCode: game.code, questionId, role, mediaType });
+        if (role === 'cue') stopMediaPlayback();
       };
       panel.append(media, status);
       const mediaSlot = role === 'intro' ? introScreen
@@ -531,27 +513,18 @@
       const legacyMediaUrl = String(payload.mediaUrl || '').trim();
       const legacyMediaType = payload.mediaType === 'audio' || payload.mediaType === 'video' ? payload.mediaType : '';
       if (questionVideoUrl) {
-        startMediaPlayback('video', questionVideoUrl, 'question', question.id);
+        startMediaPlayback('video', questionVideoUrl, 'question');
         return;
       }
       if (questionAudioUrl) {
-        startMediaPlayback('audio', questionAudioUrl, 'question', question.id);
+        startMediaPlayback('audio', questionAudioUrl, 'question');
         return;
       }
       if (legacyMediaUrl && legacyMediaType) {
-        startMediaPlayback(legacyMediaType, legacyMediaUrl, 'question', question.id);
+        startMediaPlayback(legacyMediaType, legacyMediaUrl, 'question');
       }
     }
 
-    function hasQuestionMedia(payload) {
-      if (!payload) return false;
-      const videoQuestionUrl = String(payload.videoQuestionUrl || '').trim();
-      const audioQuestionUrl = String(payload.audioQuestionUrl || '').trim();
-      if (videoQuestionUrl || audioQuestionUrl) return true;
-      const legacyMediaType = payload.mediaType === 'audio' || payload.mediaType === 'video' ? payload.mediaType : '';
-      const legacyMediaUrl = String(payload.mediaUrl || '').trim();
-      return Boolean(legacyMediaType && legacyMediaUrl);
-    }
   </script>
 </body>
 </html>
