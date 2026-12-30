@@ -11,6 +11,7 @@
     <section class="card fullscreen-card" id="player-question">
       <h2 id="question-title">Ожидание начала игры… / Waiting for the game to start…</h2>
       <div class="timer-strip"><div id="player-timer-fill" class="timer-strip-fill"></div></div>
+      <%- include('partials/question-complete') %>
       <div id="answer-result" class="notice" style="display:none"></div>
       <div id="player-content"></div>
     </section>
@@ -24,6 +25,7 @@
     const root = document.getElementById('player-content');
     const answerResultBox = document.getElementById('answer-result');
     const questionTitle = document.getElementById('question-title');
+    const questionComplete = document.getElementById('question-complete');
     const timerFill = document.getElementById('player-timer-fill');
 
     let timerInterval = null;
@@ -49,6 +51,7 @@
 
     socket.on('question:show', (question) => {
       showingIntroText = false;
+      setQuestionComplete(false);
       currentQuestion = question;
       selectedOptionIndex = null;
       isTimerExpired = false;
@@ -63,17 +66,25 @@
       stopTimer();
     });
 
-    socket.on('question:hidden', ({ questionId }) => {
-      if (currentQuestion?.id !== questionId) return;
-      currentQuestion = null;
-      stopTimer();
-      root.replaceChildren();
-      answerResultBox.style.display = 'none';
-      questionTitle.textContent = 'Ожидание следующего вопроса… / Waiting for the next question…';
-    });
+    function setQuestionComplete(visible) {
+      questionComplete.hidden = !visible;
+      document.body.classList.toggle('player-question-complete', visible);
+    }
 
-    socket.on('screen:state', ({ intro }) => {
-      if (!intro && !showingIntroText) return;
+    socket.on('screen:state', ({ intro, questionHidden }) => {
+      if (questionHidden) {
+        showingIntroText = false;
+        currentQuestion = null;
+        stopTimer();
+        root.replaceChildren();
+        answerResultBox.style.display = answerResultBox.querySelector('.player-score-delta') ? 'block' : 'none';
+        setQuestionComplete(true);
+        return;
+      }
+
+      const wasComplete = !questionComplete.hidden;
+      setQuestionComplete(false);
+      if (!intro && !showingIntroText && !wasComplete) return;
       showingIntroText = Boolean(intro);
       currentQuestion = null;
       stopTimer();
@@ -90,6 +101,7 @@
     });
 
     socket.on('game:finished', () => {
+      setQuestionComplete(false);
       showingIntroText = false;
       currentQuestion = null;
       stopTimer();

@@ -19,13 +19,71 @@ body.game-screen-leaderboard {
   background: #0f2a5c;
 }
 
-body.game-screen-question-hidden {
+body.game-screen-question-hidden,
+body.player-question-complete {
   background: radial-gradient(ellipse at center, #2458a6 0%, #142e62 55%, #0b1535 100%);
 }
 
-.game-screen-question-hidden #question-block {
+.game-screen-question-hidden #question-block,
+.player-question-complete #player-question {
   background: transparent;
   box-shadow: none;
+}
+
+.game-screen-question-hidden #question-block {
+  position: relative;
+}
+
+.game-screen-question-hidden #screen-meta,
+.game-screen-question-hidden .timer-strip,
+.player-question-complete #question-title,
+.player-question-complete .timer-strip {
+  display: none;
+}
+
+.game-screen-question-hidden .question-complete {
+  position: absolute;
+  inset: 0;
+  align-content: center;
+  pointer-events: none;
+}
+
+.player-question-complete .fullscreen-stage {
+  box-sizing: border-box;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: 12px 0;
+}
+
+.player-question-complete #player-question {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+}
+
+.question-complete {
+  display: grid;
+  justify-items: center;
+  padding: 1rem;
+  text-align: center;
+  color: #fff;
+}
+
+.question-complete[hidden] {
+  display: none;
+}
+
+.question-complete-check {
+  display: grid;
+  place-items: center;
+  width: clamp(4.5rem, 14vmin, 8rem);
+  aspect-ratio: 1;
+  border: 2px solid #a7f3d0;
+  border-radius: 50%;
+  color: #a7f3d0;
+  background: rgba(167, 243, 208, .14);
+  font-size: clamp(2.4rem, 8vmin, 4.5rem);
+  line-height: 1;
 }
 
 .game-screen .fullscreen-stage {
@@ -962,10 +1020,23 @@ details > summary {
   box-shadow:0 12px 28px rgba(0,0,0,.25);
 }
 
+.answer-image-card {
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto 14px;
+  padding: clamp(12px, 2vw, 22px);
+  text-align: center;
+  font-size: clamp(1.15rem, 3vw, 2rem);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  box-shadow: none;
+}
+
 .answer-image {
   display: block;
-  max-width: min(80vw, 840px);
-  max-height: 65vh;
-  margin: 8px auto 0;
+  max-width: 100%;
+  max-height: 42vh;
+  margin: 10px auto 0;
   object-fit: contain;
 }
