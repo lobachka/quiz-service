@@ -318,6 +318,87 @@ textarea {
   max-height: 46vh;
 }
 
+.game-intro-screen {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  background: #0f2a5c;
+  color: #fff;
+  text-align: center;
+}
+
+.game-intro-screen[hidden],
+.game-intro-title[hidden] {
+  display: none;
+}
+
+.game-intro-title {
+  max-width: 24ch;
+  padding: clamp(24px, 5vw, 72px);
+  font-size: clamp(1.2rem, 3vw, 2.8rem);
+  overflow-wrap: anywhere;
+}
+
+.game-intro-title h1 {
+  margin: 0;
+  font-size: clamp(2.2rem, 6vw, 6rem);
+  line-height: 1.08;
+}
+
+.game-intro-title p {
+  margin: .65em 0;
+}
+
+.game-intro-screen .screen-media-player {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #020617;
+}
+
+.game-intro-screen video.question-media {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  object-fit: contain;
+}
+
+.game-intro-screen .screen-media-player .notice {
+  position: absolute;
+  bottom: 1rem;
+  color: #0f172a;
+}
+
+.intro-video-form {
+  margin: 12px 0;
+}
+
+.intro-upload-actions {
+  justify-content: flex-start;
+  align-items: flex-end;
+}
+
+.intro-upload-actions label {
+  margin: 0;
+}
+
+.intro-video-form [hidden] {
+  display: none;
+}
+
+.intro-video-preview {
+  display: block;
+  width: min(100%, 360px);
+  margin-top: 8px;
+}
+
 .screen-sound-setup {
   align-content: center;
   text-align: center;

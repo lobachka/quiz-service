@@ -60,6 +60,9 @@ async function ensureExtendedGameSchema() {
 
   await ensureColumn("games", "current_session_id", "ALTER TABLE games ADD COLUMN current_session_id INTEGER");
 
+  await ensureColumn("games", "intro_video_url", "ALTER TABLE games ADD COLUMN intro_video_url TEXT");
+  await ensureColumn("rounds", "intro_video_url", "ALTER TABLE rounds ADD COLUMN intro_video_url TEXT");
+
   await ensureColumn("players", "session_id", "ALTER TABLE players ADD COLUMN session_id INTEGER");
   await ensureColumn("player_answers", "session_id", "ALTER TABLE player_answers ADD COLUMN session_id INTEGER");
 

@@ -6,6 +6,7 @@
     <a class="button" href="/admin/games/<%= game.id %>/build">Редактирование игры</a>
     <a class="button button-outline" href="/admin/games/<%= game.id %>/control">Управление игрой</a>
   </p>
+  <%- include('partials/admin-intro-video', { game, roundId: null, label: 'Видео заставки игры', videoUrl: game.intro_video_url }) %>
 </section>
 
 <section class="card">
@@ -79,6 +80,7 @@
 
               <button class="button button-outline" type="submit">Сохранить раунд</button>
             </form>
+            <%- include('partials/admin-intro-video', { game, roundId: round.id, label: 'Видео заставки раунда', videoUrl: round.intro_video_url }) %>
           </details>
 
           <div class="question-block-list" data-round-questions="<%= round.id %>">
@@ -677,6 +679,44 @@
       });
     }
   }
+
+  document.querySelectorAll('[data-intro-upload]').forEach((form) => {
+    const file = form.elements.media;
+    const preview = form.querySelector('video');
+    const removeButton = form.querySelector('[data-intro-remove]');
+    const status = form.querySelector('[data-intro-upload-status]');
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (form.inert) return;
+      const data = new FormData(form, event.submitter);
+      if (data.get('intent') !== 'remove' && !file.files.length) {
+        status.textContent = 'Выберите видео в формате MP4.';
+        status.hidden = false;
+        return;
+      }
+
+      form.inert = true;
+      status.textContent = 'Сохранение…';
+      status.hidden = false;
+      try {
+        const response = await fetch(form.action, { method: 'POST', headers: { Accept: 'application/json' }, body: data });
+        if (response.status === 413) throw new Error('Файл превышает допустимый размер.');
+        const result = await response.json().catch(() => null);
+        if (!response.ok || !result?.ok) throw new Error(result?.error || 'Не удалось сохранить заставку.');
+        if (result.url) preview.src = result.url;
+        else preview.removeAttribute('src');
+        preview.load();
+        preview.hidden = !result.url;
+        removeButton.hidden = !result.url;
+        status.textContent = result.url ? 'Заставка сохранена.' : 'Видео заставки убрано.';
+        file.value = '';
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        form.inert = false;
+      }
+    });
+  });
 
   document.querySelectorAll('.question-edit-form').forEach(initQuestionEditForm);
 

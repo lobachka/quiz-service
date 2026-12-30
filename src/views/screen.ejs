@@ -3,14 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Экран игры</title>
+  <title>Game Screen</title>
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
 <body class="fullscreen-page game-screen">
   <main class="fullscreen-stage">
     <section class="card fullscreen-card screen-sound-setup" id="screen-sound-setup">
-      <button class="button screen-start-button" type="button" id="screen-sound-enable">Начать игру</button>
+      <button class="button screen-start-button" type="button" id="screen-sound-enable">Start</button>
       <p id="screen-sound-status" class="error" role="status" hidden></p>
+    </section>
+
+    <section class="game-intro-screen" id="game-intro-screen" hidden>
+      <div class="game-intro-title" id="game-intro-title">
+        <p id="game-intro-round" hidden></p>
+        <h1 id="game-intro-name"></h1>
+        <p id="game-intro-description" hidden></p>
+      </div>
     </section>
 
     <section class="card fullscreen-card" id="question-block" style="display:none">
@@ -25,14 +33,14 @@
     <section class="card fullscreen-card" id="qr-block" style="display:none">
       <div class="qr-layout">
         <div class="qr-main">
-          <h2>Подключение игроков</h2>
-          <img src="<%= qrDataUrl %>" alt="QR code" class="qr" />
-          <p>Код: <code><%= game.code %></code></p>
+          <h2>Join the game</h2>
+          <img src="<%= qrDataUrl %>" alt="QR code to join the game" class="qr" />
+          <p>Game code: <code><%= game.code %></code></p>
           <p><a href="<%= qrUrl %>"><%= qrUrl %></a></p>
         </div>
         <aside class="qr-players-col">
-          <h3>Подключенные игроки</h3>
-          <ul id="qr-players-list"></ul>
+          <h3>Connected players</h3>
+          <ul id="qr-players-list"><li>No players connected yet</li></ul>
         </aside>
       </div>
     </section>
@@ -83,6 +91,12 @@
     const soundButton = document.getElementById('screen-sound-enable');
     const soundStatus = document.getElementById('screen-sound-status');
     let screenState = { showQr: true };
+    const introScreen = document.getElementById('game-intro-screen');
+    const introTitle = document.getElementById('game-intro-title');
+    const introName = document.getElementById('game-intro-name');
+    const introRound = document.getElementById('game-intro-round');
+    const introDescription = document.getElementById('game-intro-description');
+    let renderedIntroId = null;
     let retryAutoplay = null;
     let soundReady = false;
     let preparingSound = false;
@@ -119,7 +133,7 @@
       soundStatus.hidden = true;
       media.src = 'data:audio/wav;base64,UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==';
       media.play().then(markSoundReady).catch(() => {
-        soundStatus.textContent = 'Не удалось разрешить звук. Попробуйте ещё раз.';
+        soundStatus.textContent = 'Sound could not be enabled. Please try again.';
         soundStatus.hidden = false;
       }).finally(() => {
         preparingSound = false;
@@ -141,26 +155,47 @@
     function renderScreenState() {
       const showQrOnly = Boolean(screenState.showQr);
       const showLeaderboardOnly = Boolean(screenState.showLeaderboard);
-      const needsSoundSetup = showQrOnly && !soundReady;
+      const intro = screenState.intro;
+      const needsSoundSetup = (showQrOnly || Boolean(intro)) && !soundReady;
+      const showIntro = Boolean(intro) && !needsSoundSetup;
+      const showQuestion = !showQrOnly && !showLeaderboardOnly && !intro;
+
       document.body.classList.toggle('game-screen-leaderboard', showLeaderboardOnly && !showQrOnly);
       soundSetup.style.display = needsSoundSetup ? '' : 'none';
+      introScreen.hidden = !showIntro;
+      questionBlock.style.display = showQuestion ? 'block' : 'none';
+      qrBlock.style.display = showQrOnly && !needsSoundSetup ? 'block' : 'none';
+      leaderboardBlock.style.display = showLeaderboardOnly ? 'block' : 'none';
+      playersBlock.style.display = showQuestion && screenState.showPlayers ? 'block' : 'none';
+      winnersBlock.style.display = showQuestion && screenState.showWinners ? 'block' : 'none';
+      roundScoresBlock.style.display = showQuestion && screenState.showRoundScores ? 'block' : 'none';
 
-      if (showQrOnly || showLeaderboardOnly) {
-        questionBlock.style.display = 'none';
-        playersBlock.style.display = 'none';
-        winnersBlock.style.display = 'none';
-        roundScoresBlock.style.display = 'none';
-        qrBlock.style.display = showQrOnly && !needsSoundSetup ? 'block' : 'none';
-        leaderboardBlock.style.display = showLeaderboardOnly ? 'block' : 'none';
-      } else {
-        questionBlock.style.display = 'block';
-        qrBlock.style.display = 'none';
-        leaderboardBlock.style.display = 'none';
-        playersBlock.style.display = screenState.showPlayers ? 'block' : 'none';
-        winnersBlock.style.display = screenState.showWinners ? 'block' : 'none';
-        roundScoresBlock.style.display = screenState.showRoundScores ? 'block' : 'none';
+      if (showIntro && renderedIntroId !== intro.id) {
+        renderedIntroId = intro.id;
+        renderIntro(intro);
+      } else if (!showIntro && renderedIntroId) {
+        renderedIntroId = null;
+        stopMediaPlayback();
       }
       renderWinners(latestLeaderboard);
+    }
+
+    function renderIntro(intro) {
+      stopMediaPlayback();
+      currentQuestionState = null;
+      pendingTimerAfterMedia = false;
+      stopTimer();
+      hideTimerControls();
+      answerBox.style.display = 'none';
+      delete contentEl.dataset.questionId;
+      contentEl.replaceChildren();
+      introName.textContent = intro.name;
+      introRound.textContent = intro.roundNumber ? 'Раунд ' + intro.roundNumber : '';
+      introRound.hidden = !intro.roundNumber;
+      introDescription.textContent = intro.description || '';
+      introDescription.hidden = !intro.description;
+      introTitle.hidden = Boolean(intro.videoUrl);
+      if (intro.videoUrl) startMediaPlayback('video', intro.videoUrl, 'intro');
     }
 
     socket.on('question:show', (question) => {
@@ -242,19 +277,6 @@
       contentEl.replaceChildren();
     });
 
-    socket.on('round:show', ({ roundNumber, name, description }) => {
-      stopTimer();
-      stopMediaPlayback();
-      hideTimerControls();
-      answerBox.style.display = 'none';
-      const roundLabel = roundNumber ? 'Раунд ' + roundNumber : 'Раунд';
-      contentEl.innerHTML = '<div class="notice round-only">'
-        + '<h2>' + roundLabel + '</h2>'
-        + '<h3>' + (name || '') + '</h3>'
-        + '<p>' + (description || '') + '</p>'
-        + '</div>';
-    });
-
     socket.on('question:timer', ({ timerEndsAt, durationMs }) => {
       if (!currentQuestionState) return;
       if (durationMs) activeTimerDurationMs = Number(durationMs);
@@ -276,10 +298,11 @@
 
     socket.on('player:list', ({ players }) => {
       const connectedPlayers = players.filter((p) => Number(p.connected) === 1);
-      const connectedHtml = connectedPlayers.length
-        ? connectedPlayers.map((p) => '<li>' + p.name + '</li>').join('')
-        : '<li>Пока никто не подключился</li>';
-      qrPlayersList.innerHTML = connectedHtml;
+      qrPlayersList.replaceChildren(...(connectedPlayers.length ? connectedPlayers.map((p) => p.name) : ['No players connected yet']).map((name) => {
+        const item = document.createElement('li');
+        item.textContent = name;
+        return item;
+      }));
       playersList.innerHTML = players.map((p) => '<li>' + p.name + ' — ' + (p.connected ? 'online' : 'offline') + '</li>').join('');
     });
 
@@ -438,6 +461,11 @@
 
       function showPlaybackError() {
         if (activeMediaPanel !== panel) return;
+        if (role === 'intro') {
+          stopMediaPlayback();
+          introTitle.hidden = false;
+          return;
+        }
         retryAutoplay = null;
         status.hidden = false;
         status.textContent = role === 'question'
@@ -468,12 +496,17 @@
       };
       media.onerror = showPlaybackError;
       media.onended = () => {
+        if (role === 'intro') {
+          stopMediaPlayback();
+          introTitle.hidden = false;
+          return;
+        }
         if (role !== 'question' || !pendingTimerAfterMedia) return;
         pendingTimerAfterMedia = false;
         socket.emit('question:media:ended', { gameCode: game.code, questionId, role, mediaType });
       };
       panel.append(media, status);
-      const mediaSlot = contentEl.querySelector('.question-media-slot') || contentEl;
+      const mediaSlot = role === 'intro' ? introScreen : (contentEl.querySelector('.question-media-slot') || contentEl);
       mediaSlot.appendChild(panel);
       activeMediaPanel = panel;
       media.src = mediaUrl;

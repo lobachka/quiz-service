@@ -168,6 +168,35 @@ router.post("/admin/uploads/question-media", requireAdmin, uploadQuestionMedia.s
   });
 });
 
+router.post("/admin/games/:id/intro-video", requireAdmin, uploadQuestionMedia.single("media"), async (req, res, next) => {
+  const remove = req.body.intent === "remove";
+  const roundId = req.body.roundId;
+  let storedFile = req.file?.path;
+  try {
+    if (!remove && (!req.file || path.extname(req.file.originalname).toLowerCase() !== ".mp4")) {
+      return res.status(400).json({ error: "Выберите видео в формате MP4" });
+    }
+    let url = null;
+    if (!remove) {
+      const filename = `${path.basename(req.file.filename)}.mp4`;
+      const target = path.join(config.uploadDir, filename);
+      await fs.rename(storedFile, target);
+      storedFile = target;
+      url = `/uploads/${filename}`;
+    }
+    const result = roundId
+      ? await run("UPDATE rounds SET intro_video_url = ? WHERE id = ? AND game_id = ?", [url, roundId, req.params.id])
+      : await run("UPDATE games SET intro_video_url = ? WHERE id = ?", [url, req.params.id]);
+    if (!result.changes) return res.status(404).json({ error: "Игра или раунд не найдены" });
+    if (!remove) storedFile = null;
+    return res.json({ ok: true, url });
+  } catch (error) {
+    return next(error);
+  } finally {
+    if (storedFile) await fs.unlink(storedFile).catch(() => {});
+  }
+});
+
 function parseRoundSettings(body = {}) {
   const answerTime = String(body.answerTime || "30");
   const mode = String(body.mode || "normal");
@@ -785,7 +814,7 @@ router.post("/admin/games/:id/rounds/:roundId/copy", requireAdmin, async (req, r
 
   const order = await get("SELECT COALESCE(MAX(sort_order), 0) AS maxOrder FROM rounds WHERE game_id = ?", [game.id]);
   const roundResult = await run(
-    "INSERT INTO rounds (game_id, name, question_type, question_count, settings_json, sort_order) VALUES (?, ?, ?, ?, ?, ?)",
+    "INSERT INTO rounds (game_id, name, question_type, question_count, settings_json, sort_order, intro_video_url) VALUES (?, ?, ?, ?, ?, ?, ?)",
     [
       game.id,
       `${round.name} (копия)`.slice(0, 120),
@@ -793,6 +822,7 @@ router.post("/admin/games/:id/rounds/:roundId/copy", requireAdmin, async (req, r
       round.question_count,
       round.settings_json || "{}",
       Number(order.maxOrder || 0) + 1,
+      round.intro_video_url,
     ]
   );
 
