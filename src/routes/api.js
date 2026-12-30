@@ -44,14 +44,22 @@ function parseRoundSettingsJson(settingsJson) {
   }
 }
 
-function emitRoundAnnouncement(io, gameCode, round) {
-  const settings = parseRoundSettingsJson(round.settings_json);
-  io.to(`game:${gameCode}`).emit("round:show", {
-    roundId: round.id,
-    roundNumber: Number(round.sort_order || 0) || null,
-    name: round.name,
-    description: String(settings.description || "").trim(),
+function showScreenIntro(io, gameCode, details) {
+  const liveGame = ensureGame(gameCode);
+  const questionId = liveGame.currentQuestion?.id;
+  closeCurrentQuestion(io, gameCode, "show_intro");
+  liveGame.currentQuestion = null;
+  if (questionId) io.to(`game:${gameCode}`).emit("question:hidden", { questionId });
+
+  Object.assign(liveGame.screen, {
+    showQr: false,
+    showLeaderboard: false,
+    showPlayers: false,
+    showWinners: false,
+    showRoundScores: false,
+    intro: { ...details, id: crypto.randomUUID() },
   });
+  emitScreenState(io, gameCode, liveGame);
 }
 
 function hasQuestionVideo(payload) {
@@ -194,6 +202,10 @@ async function startQuestion(io, game, roundId) {
     ? null
     : (payload.timeLimitSec ? Date.now() + Number(payload.timeLimitSec) * 1000 : null);
 
+  if (liveGame.screen.intro) {
+    liveGame.screen.intro = null;
+    emitScreenState(io, game.code, liveGame);
+  }
   emitQuestionState(io, game.code, question, liveGame);
   io.to(`host:${game.code}`).emit("question:status", {
     questionId: question.id,
@@ -222,7 +234,6 @@ async function showQuestionById(io, game, roundId, questionId) {
 
   closeCurrentQuestion(io, game.code, "show_question");
   resetQuestionState(game.code);
-  liveGame.activeRoundAnnouncement = null;
 
   const question = hydrateQuestionRow(questions[targetIndex]);
   liveGame.activeRoundId = Number(roundId);
@@ -233,6 +244,10 @@ async function showQuestionById(io, game, roundId, questionId) {
     ? null
     : (question.payload.timeLimitSec ? Date.now() + Number(question.payload.timeLimitSec) * 1000 : null);
 
+  if (liveGame.screen.intro) {
+    liveGame.screen.intro = null;
+    emitScreenState(io, game.code, liveGame);
+  }
   emitQuestionState(io, game.code, question, liveGame);
   io.to(`host:${game.code}`).emit("question:status", {
     questionId: question.id,
@@ -568,6 +583,14 @@ router.post("/admin/games/:id/media/start", requireAdmin, async (req, res) => {
   res.json({ ok: true, mediaType });
 });
 
+router.post("/admin/games/:id/show-intro", requireAdmin, async (req, res) => {
+  const game = await get("SELECT * FROM games WHERE id = ?", [req.params.id]);
+  if (!game) return res.status(404).json({ error: "Игра не найдена" });
+
+  showScreenIntro(req.app.get("io"), game.code, { name: game.title, videoUrl: game.intro_video_url });
+  return res.json({ ok: true });
+});
+
 router.post("/admin/games/:id/show-round", requireAdmin, async (req, res) => {
   const game = await get("SELECT * FROM games WHERE id = ?", [req.params.id]);
   if (!game) return res.status(404).json({ error: "Game not found" });
@@ -577,18 +600,15 @@ router.post("/admin/games/:id/show-round", requireAdmin, async (req, res) => {
   if (!round) return res.status(400).json({ error: "Раунд не найден" });
 
   const liveGame = ensureGame(game.code);
-  closeCurrentQuestion(req.app.get("io"), game.code, "show_round");
   liveGame.activeRoundId = round.id;
   liveGame.roundQuestionIndex = -1;
-  liveGame.activeRoundAnnouncement = round.id;
-  liveGame.screen.showQr = false;
-  liveGame.screen.showLeaderboard = false;
-  liveGame.screen.showPlayers = false;
-  liveGame.screen.showWinners = false;
-  liveGame.screen.showRoundScores = false;
-
-  emitScreenState(req.app.get("io"), game.code, liveGame);
-  emitRoundAnnouncement(req.app.get("io"), game.code, round);
+  const settings = parseRoundSettingsJson(round.settings_json);
+  showScreenIntro(req.app.get("io"), game.code, {
+    name: round.name,
+    roundNumber: Number(round.sort_order) || 1,
+    description: String(settings.description || "").trim(),
+    videoUrl: req.body.playIntro ? round.intro_video_url : null,
+  });
   res.json({ ok: true, roundId: round.id });
 });
 
@@ -605,6 +625,7 @@ router.post("/admin/games/:id/finish-round", requireAdmin, async (req, res) => {
   await emitRoundScoreSummary(req.app.get("io"), game, liveGame.currentSessionId, liveGame.activeRoundId);
   liveGame.screen.showQr = false;
   liveGame.screen.showLeaderboard = true;
+  liveGame.screen.intro = null;
   liveGame.screen.showPlayers = false;
   liveGame.screen.showWinners = false;
   liveGame.screen.showRoundScores = false;
@@ -657,6 +678,7 @@ router.post("/admin/games/:id/screen", requireAdmin, async (req, res) => {
   const allowed = ["showQr", "showLeaderboard", "showPlayers", "showWinners", "showRoundScores"];
   if (!allowed.includes(key)) return res.status(400).json({ error: "Unsupported key" });
 
+  liveGame.screen.intro = null;
   if (key === "showQr" || key === "showLeaderboard") {
     const nextValue = !liveGame.screen[key];
     liveGame.screen.showQr = false;

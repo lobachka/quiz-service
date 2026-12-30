@@ -1,0 +1,14 @@
+<form class="intro-video-form" data-intro-upload method="post" enctype="multipart/form-data" action="/admin/games/<%= game.id %>/intro-video">
+  <% if (roundId) { %>
+    <input type="hidden" name="roundId" value="<%= roundId %>" />
+  <% } %>
+  <div class="row wrap intro-upload-actions">
+    <label><%= label %> (MP4, до 30 МБ)
+      <input type="file" name="media" accept=".mp4,video/mp4" />
+    </label>
+    <button class="button button-outline" name="intent" value="upload">Загрузить заставку</button>
+    <button class="button button-outline" name="intent" value="remove" data-intro-remove <%= videoUrl ? '' : 'hidden' %>>Убрать видео</button>
+  </div>
+  <video class="intro-video-preview" controls playsinline preload="metadata" <%= videoUrl ? '' : 'hidden' %><% if (videoUrl) { %> src="<%= videoUrl %>"<% } %>></video>
+  <p data-intro-upload-status role="status" hidden></p>
+</form>

@@ -9,6 +9,7 @@ function defaultScreenState() {
     showPlayers: false,
     showWinners: false,
     showRoundScores: false,
+    intro: null,
   };
 }
 
@@ -30,7 +31,6 @@ function ensureGame(code) {
       timerEndsAt: null,
       timerTimeout: null,
       screen: defaultScreenState(),
-      activeRoundAnnouncement: null,
     });
   }
   return state.byGameCode.get(code);
@@ -62,7 +62,6 @@ function resetSessionState(code, { keepPlayers = false } = {}) {
   game.roundQuestionIndex = -1;
   game.currentQuestion = null;
   game.screen = defaultScreenState();
-  game.activeRoundAnnouncement = null;
   if (!keepPlayers) {
     game.players = new Map();
   }
