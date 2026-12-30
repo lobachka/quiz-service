@@ -14,7 +14,7 @@
     </section>
 
     <section class="game-intro-screen" id="game-intro-screen" hidden>
-      <div class="game-intro-title" id="game-intro-title">
+      <div class="game-intro-title" id="game-intro-title" hidden>
         <p id="game-intro-round" hidden></p>
         <h1 id="game-intro-name"></h1>
         <p id="game-intro-description" hidden></p>
@@ -194,6 +194,7 @@
       introRound.hidden = !intro.roundNumber;
       introDescription.textContent = intro.description || '';
       introDescription.hidden = !intro.description;
+      introScreen.classList.toggle('game-intro-with-video', Boolean(intro.videoUrl));
       introTitle.hidden = Boolean(intro.videoUrl);
       if (intro.videoUrl) startMediaPlayback('video', intro.videoUrl, 'intro');
     }
@@ -472,16 +473,15 @@
 
       function showPlaybackError() {
         if (activeMediaPanel !== panel) return;
-        if (role === 'intro' || role === 'cue') {
+        if (role === 'cue') {
           stopMediaPlayback();
-          if (role === 'intro') introTitle.hidden = false;
           return;
         }
         retryAutoplay = null;
         status.hidden = false;
         status.textContent = role === 'question'
           ? 'Не удалось воспроизвести файл. Ведущий может запустить таймер вручную.'
-          : 'Не удалось воспроизвести файл ответа.';
+          : (role === 'intro' ? 'Не удалось воспроизвести заставку.' : 'Не удалось воспроизвести файл ответа.');
       }
 
       function playMedia() {
@@ -507,9 +507,8 @@
       };
       media.onerror = showPlaybackError;
       media.onended = () => {
-        if (role === 'intro' || role === 'cue') {
+        if (role === 'cue') {
           stopMediaPlayback();
-          if (role === 'intro') introTitle.hidden = false;
           return;
         }
         if (role !== 'question' || !pendingTimerAfterMedia) return;

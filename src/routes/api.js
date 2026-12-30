@@ -36,6 +36,8 @@ function emitScreenCue(io, gameCode, cue) {
 }
 
 function emitQuestionState(io, gameCode, question, liveGame) {
+  Object.assign(liveGame.screen, { showQr: false, showLeaderboard: false, intro: null });
+  emitScreenState(io, gameCode, liveGame);
   io.to(`game:${gameCode}`).emit("question:show", buildQuestionPublicData(question, liveGame));
 }
 
@@ -170,7 +172,8 @@ async function emitRoundScoreSummary(io, game, sessionId, roundId) {
 
 async function startQuestion(io, game, roundId) {
   const liveGame = ensureGame(game.code);
-  if (!liveGame.currentSessionId) return { error: "Запуск не активирован" };
+  if (!liveGame.currentSessionId) liveGame.currentSessionId = game.current_session_id;
+  if (!liveGame.currentSessionId) return { error: "Сначала запустите или продолжите игру." };
 
   if (liveGame.activeRoundId !== Number(roundId)) {
     liveGame.activeRoundId = Number(roundId);
@@ -207,10 +210,6 @@ async function startQuestion(io, game, roundId) {
     ? null
     : (payload.timeLimitSec ? Date.now() + Number(payload.timeLimitSec) * 1000 : null);
 
-  if (liveGame.screen.intro) {
-    liveGame.screen.intro = null;
-    emitScreenState(io, game.code, liveGame);
-  }
   emitQuestionState(io, game.code, question, liveGame);
   io.to(`host:${game.code}`).emit("question:status", {
     questionId: question.id,
@@ -224,7 +223,8 @@ async function startQuestion(io, game, roundId) {
 
 async function showQuestionById(io, game, roundId, questionId) {
   const liveGame = ensureGame(game.code);
-  if (!liveGame.currentSessionId) return { error: "Запуск не активирован" };
+  if (!liveGame.currentSessionId) liveGame.currentSessionId = game.current_session_id;
+  if (!liveGame.currentSessionId) return { error: "Сначала запустите или продолжите игру." };
 
   const questions = await all(
     `SELECT q.*, r.settings_json
@@ -249,10 +249,6 @@ async function showQuestionById(io, game, roundId, questionId) {
     ? null
     : (question.payload.timeLimitSec ? Date.now() + Number(question.payload.timeLimitSec) * 1000 : null);
 
-  if (liveGame.screen.intro) {
-    liveGame.screen.intro = null;
-    emitScreenState(io, game.code, liveGame);
-  }
   emitQuestionState(io, game.code, question, liveGame);
   io.to(`host:${game.code}`).emit("question:status", {
     questionId: question.id,

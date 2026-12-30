@@ -327,6 +327,10 @@ textarea {
   text-align: center;
 }
 
+.game-intro-with-video {
+  background: #020617;
+}
+
 .game-intro-screen[hidden],
 .game-intro-title[hidden] {
   display: none;

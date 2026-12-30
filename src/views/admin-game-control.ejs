@@ -216,13 +216,11 @@
           }).join('') + '</ul>'
         : '<p class="muted">Тип: ' + question.type + '</p>';
 
-      const connectedPlayersCount = livePlayers.filter((player) => Number(player.connected) === 1).length;
       const isActive = question.id === activeQuestionId;
       const isPlayed = playedQuestionIds.has(question.id);
       const controlsClass = isActive ? '' : 'hidden';
       const activeTileClass = isActive ? ' question-tile-active' : '';
       const answersClass = (isActive || isPlayed) ? '' : 'hidden';
-      const showQuestionDisabled = connectedPlayersCount ? '' : 'disabled';
       const hasQuestionVideo = question.payload
         && ((question.payload.videoQuestionUrl && String(question.payload.videoQuestionUrl).trim())
           || (question.payload.mediaType === 'video' && question.payload.mediaUrl));
@@ -237,7 +235,7 @@
         + ((question.type === 'text' || question.type === 'quiz') ? '<p class="muted"><strong>Правильный ответ:</strong> ' + String((question.payload && (question.payload.correctAnswer || question.payload.correctText)) || '—') + '</p>' : '')
         + optionsHtml
         + '<div class="question-controls">'
-        + '  <button class="button show-question" ' + showQuestionDisabled + '>Показать вопрос</button>'
+        + '  <button class="button show-question" type="button">Показать вопрос</button>'
         + '</div>'
         + '<div class="question-live-controls ' + controlsClass + '">'
         + '  <div class="row wrap">'
@@ -268,7 +266,7 @@
         + '<div class="row wrap"><button class="button button-outline finish-round" data-round-id="' + roundId + '">Завершить раунд ' + (roundIndex + 1) + '</button></div>'
         + '</section>';
     }).join('')
-      + '<div class="row wrap"><button class="button button-danger" id="finish-all-rounds">Завершить раунды</button></div>';
+      + '<div class="row wrap"><button class="button button-danger" id="finish-all-rounds">Завершить игру</button></div>';
 
     attachQuestionHandlers();
   }
