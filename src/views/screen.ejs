@@ -22,12 +22,13 @@
     </section>
 
     <section class="card fullscreen-card" id="question-block" style="display:none">
+      <%- include('partials/question-complete') %>
       <div id="screen-content" class="screen-content"></div>
+      <div id="answer-box" class="notice" style="display:none"></div>
       <div class="screen-meta" id="screen-meta">
         <span id="screen-timer" class="screen-timer-value">—</span>
       </div>
       <div class="timer-strip" id="screen-timer-strip"><div id="timer-strip-fill" class="timer-strip-fill"></div></div>
-      <div id="answer-box" class="notice" style="display:none"></div>
     </section>
 
     <section class="card fullscreen-card" id="qr-block" style="display:none">
@@ -71,6 +72,7 @@
     const playersList = document.getElementById('players-list');
     const qrPlayersList = document.getElementById('qr-players-list');
     const questionBlock = document.getElementById('question-block');
+    const questionComplete = document.getElementById('question-complete');
     const qrBlock = document.getElementById('qr-block');
     const leaderboardBlock = document.getElementById('leaderboard-block');
     const playersBlock = document.getElementById('players-block');
@@ -159,7 +161,9 @@
       const showIntro = Boolean(intro) && !needsSoundSetup;
       const showQuestion = !showQrOnly && !showLeaderboardOnly && !intro;
 
-      document.body.classList.toggle('game-screen-question-hidden', showQuestion && Boolean(screenState.questionHidden));
+      const showQuestionComplete = showQuestion && Boolean(screenState.questionHidden);
+      questionComplete.hidden = !showQuestionComplete;
+      document.body.classList.toggle('game-screen-question-hidden', showQuestionComplete);
       document.body.classList.toggle('game-screen-leaderboard', showLeaderboardOnly && !showQrOnly);
       soundSetup.style.display = needsSoundSetup ? '' : 'none';
       introScreen.hidden = !showIntro;
@@ -180,12 +184,16 @@
       renderWinners(latestLeaderboard);
     }
 
+    function hideAnswer() {
+      answerBox.style.display = 'none';
+    }
+
     function renderIntro(intro) {
       stopMediaPlayback();
       currentQuestionState = null;
       stopTimer();
       hideTimerControls();
-      answerBox.style.display = 'none';
+      hideAnswer();
       delete contentEl.dataset.questionId;
       contentEl.replaceChildren();
       introName.textContent = intro.name;
@@ -200,7 +208,7 @@
 
     socket.on('question:show', (question) => {
       currentQuestionState = question;
-      answerBox.style.display = 'none';
+      hideAnswer();
       stopMediaPlayback();
       showTimerControls();
       renderQuestion(question);
@@ -231,19 +239,23 @@
       }
       const imageUrl = payload && payload.imageAnswerUrl;
       if (type === 'abcd' && !imageUrl) {
-        answerBox.style.display = 'none';
+        hideAnswer();
         return;
       }
 
       const card = document.createElement('div');
       card.className = 'answer-pop-card';
-      if (type !== 'abcd') card.textContent = text || 'Правильный ответ показан';
+      card.textContent = text || 'Правильный ответ показан';
       if (imageUrl) {
         const image = document.createElement('img');
         image.className = 'answer-image';
         image.alt = 'Изображение ответа';
         image.src = imageUrl;
+        card.classList.add('answer-image-card');
         card.appendChild(image);
+        contentEl.querySelector('.question-image-slot').replaceChildren(card);
+        hideAnswer();
+        return;
       }
       answerBox.replaceChildren(card);
       answerBox.classList.remove('answer-pop');
@@ -265,7 +277,7 @@
       stopTimer();
       stopMediaPlayback();
       hideTimerControls();
-      answerBox.style.display = 'none';
+      hideAnswer();
       delete contentEl.dataset.questionId;
       contentEl.replaceChildren();
     });
@@ -292,6 +304,7 @@
     });
 
     socket.on('game:finished', () => {
+      hideAnswer();
       contentEl.innerHTML = '<div class="notice">Ведущий завершил игру. Можно запускать новую сессию.</div>';
       stopTimer();
       stopMediaPlayback();
@@ -391,12 +404,15 @@
     }
 
     function renderQuestionImage(payload) {
-      if (!payload || !payload.imageUrl) return;
+      const slot = document.createElement('div');
+      slot.className = 'question-image-slot';
+      contentEl.appendChild(slot);
+      if (!payload?.imageUrl) return;
       const image = document.createElement('img');
       image.src = payload.imageUrl;
       image.alt = 'Изображение вопроса';
       image.className = 'question-media';
-      contentEl.appendChild(image);
+      slot.appendChild(image);
     }
 
     function renderQuestion(question) {
