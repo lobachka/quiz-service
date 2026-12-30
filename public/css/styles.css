@@ -296,18 +296,16 @@ textarea {
   filter: grayscale(0.4);
 }
 
-.score-bonus-pop {
-  display: inline-block;
-  margin-left: 8px;
+.player-score-delta {
+  display: block;
+  color: #15803d;
+  font-size: clamp(2rem, 8vw, 3rem);
   font-weight: 700;
-  color: #16a34a;
-  font-size: 48px;
-  animation: scorePop 1.8s ease forwards;
+  text-align: center;
 }
 
-@keyframes scorePop {
-  from { transform: translateY(0); opacity: 1; }
-  to { transform: translateY(-16px); opacity: 0; }
+.player-score-delta-negative {
+  color: #b91c1c;
 }
 
 .question-media-slot {
@@ -443,14 +441,6 @@ video.question-media[hidden] {
 
 .round-only {
   text-align: center;
-}
-
-.answer-result-highlight {
-  text-align: center;
-  font-size: 36px;
-  font-weight: 700;
-  background: #dcfce7;
-  color: #166534;
 }
 
 .options-list {

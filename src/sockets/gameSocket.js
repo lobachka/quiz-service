@@ -3,8 +3,8 @@ const { getQuestionDisplayPayload, ensureGame } = require("../services/gameState
 const { scheduleQuestionClose } = require("../services/questionTimer");
 const { evaluateAnswer, scoreAnswer } = require("../services/answerEvaluator");
 
-async function getLeaderboard(gameId) {
-  const rows = await runLeaderboardQuery(gameId);
+async function getLeaderboard(gameId, sessionId) {
+  const rows = await runLeaderboardQuery(gameId, sessionId);
   return rows.map((row, index) => ({
     place: index + 1,
     playerId: row.id,
@@ -13,37 +13,45 @@ async function getLeaderboard(gameId) {
   }));
 }
 
-async function runLeaderboardQuery(gameId) {
-  const game = await get("SELECT current_session_id FROM games WHERE id = ?", [gameId]);
-  if (!game || !game.current_session_id) return [];
+async function runLeaderboardQuery(gameId, sessionId) {
+  if (!sessionId) {
+    const game = await get("SELECT current_session_id FROM games WHERE id = ?", [gameId]);
+    sessionId = game?.current_session_id;
+  }
+  if (!sessionId) return [];
   return all(
     "SELECT id, name, score FROM players WHERE game_id = ? AND session_id = ? ORDER BY score DESC, id ASC",
-    [gameId, game.current_session_id]
+    [gameId, sessionId]
   );
 }
 
 async function emitLeaderboard(io, gameCode, gameId) {
-  const leaderboard = await getLeaderboard(gameId);
-  const detailed = await getDetailedLeaderboard(gameId);
+  const liveGame = ensureGame(gameCode);
+  const sessionId = liveGame.currentSessionId;
+  if (!sessionId) return;
+  const leaderboard = await getLeaderboard(gameId, sessionId);
+  const detailed = await getDetailedLeaderboard(gameId, sessionId);
+  if (liveGame.currentSessionId !== sessionId) return;
   io.to(`game:${gameCode}`).emit("leaderboard:update", {
     leaderboard,
     detailedLeaderboard: detailed.rows,
     rounds: detailed.rounds,
-    isFinal: detailed.allQuestionsPlayed,
+    isFinal: false,
   });
 }
 
 
-async function getDetailedLeaderboard(gameId) {
-  const game = await get("SELECT current_session_id FROM games WHERE id = ?", [gameId]);
-  if (!game || !game.current_session_id) {
-    return { rows: [], rounds: [], allQuestionsPlayed: false };
+async function getDetailedLeaderboard(gameId, sessionId) {
+  if (!sessionId) {
+    const game = await get("SELECT current_session_id FROM games WHERE id = ?", [gameId]);
+    sessionId = game?.current_session_id;
   }
+  if (!sessionId) return { rows: [], rounds: [] };
 
   const rounds = await all("SELECT id, name FROM rounds WHERE game_id = ? ORDER BY sort_order ASC, id ASC", [gameId]);
   const players = await all(
     "SELECT id, name, score FROM players WHERE game_id = ? AND session_id = ? ORDER BY score DESC, id ASC",
-    [gameId, game.current_session_id]
+    [gameId, sessionId]
   );
   const roundScores = await all(
     `SELECT pa.player_id, q.round_id, COALESCE(SUM(pa.score_delta), 0) AS score
@@ -51,17 +59,8 @@ async function getDetailedLeaderboard(gameId) {
      JOIN questions q ON q.id = pa.question_id
      WHERE pa.game_id = ? AND pa.session_id = ?
      GROUP BY pa.player_id, q.round_id`,
-    [gameId, game.current_session_id]
+    [gameId, sessionId]
   );
-  const progress = await get(
-    `SELECT
-      (SELECT COUNT(*) FROM questions WHERE game_id = ?) AS total_questions,
-      (SELECT COUNT(DISTINCT pa.question_id)
-       FROM player_answers pa
-       WHERE pa.game_id = ? AND pa.session_id = ?) AS played_questions`,
-    [gameId, gameId, game.current_session_id]
-  );
-
   const roundScoreMap = new Map();
   roundScores.forEach((row) => {
     roundScoreMap.set(`${row.player_id}:${row.round_id}`, Number(row.score || 0));
@@ -78,23 +77,20 @@ async function getDetailedLeaderboard(gameId) {
     })),
   }));
 
-  const totalQuestions = Number(progress && progress.total_questions || 0);
-  const playedQuestions = Number(progress && progress.played_questions || 0);
-  const allQuestionsPlayed = totalQuestions > 0 && playedQuestions >= totalQuestions;
-
-  return { rows, rounds, allQuestionsPlayed };
+  return { rows, rounds };
 }
 
 async function emitLeaderboardToSocket(socket, gameCode) {
   const game = await get("SELECT id FROM games WHERE code = ?", [gameCode]);
   if (!game) return;
-  const leaderboard = await getLeaderboard(game.id);
-  const detailed = await getDetailedLeaderboard(game.id);
+  const finalSessionId = ensureGame(gameCode).finalSessionId;
+  const leaderboard = await getLeaderboard(game.id, finalSessionId);
+  const detailed = await getDetailedLeaderboard(game.id, finalSessionId);
   socket.emit("leaderboard:update", {
     leaderboard,
     detailedLeaderboard: detailed.rows,
     rounds: detailed.rounds,
-    isFinal: detailed.allQuestionsPlayed,
+    isFinal: Boolean(finalSessionId),
   });
 }
 

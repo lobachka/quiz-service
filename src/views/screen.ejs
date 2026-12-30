@@ -47,13 +47,13 @@
 
     <section class="card fullscreen-card" id="players-block" style="display:none"><h2>Игроки</h2><ul id="players-list"></ul></section>
     <section class="card fullscreen-card scoreboard-block" id="leaderboard-block" style="display:none">
-      <h2 id="leaderboard-title">Промежуточные итоги</h2>
+      <h2 id="leaderboard-title">Interim Results</h2>
       <div class="table-scroll scoreboard-table-wrap">
-        <table class="scoreboard-table"><thead><tr id="leaderboard-head-row"><th>Место</th><th>Игрок</th><th>Итог</th></tr></thead><tbody id="leaderboard-body"></tbody></table>
+        <table class="scoreboard-table"><thead><tr id="leaderboard-head-row"><th>Rank</th><th>Player</th><th>Total</th></tr></thead><tbody id="leaderboard-body"></tbody></table>
       </div>
     </section>
     <section class="card fullscreen-card" id="winners-block" style="display:none"><h2>Победители</h2><ol id="winners-list"></ol></section>
-    <section class="card fullscreen-card" id="round-scores-block" style="display:none"><h2>Итоги раунда</h2><div id="round-scores"></div></section>
+    <section class="card fullscreen-card" id="round-scores-block" style="display:none"><h2>Round Results</h2><div id="round-scores"></div></section>
   </main>
 
   <script src="/socket.io/socket.io.js"></script>
@@ -286,7 +286,17 @@
     });
 
     socket.on('round:finished', ({ rows }) => {
-      document.getElementById('round-scores').innerHTML = rows.map((row) => '<div><strong>' + row.name + '</strong>: за раунд ' + row.round_score + ', всего ' + row.total_score + '</div>').join('');
+      document.getElementById('round-scores').innerHTML = rows.map((row) => '<div><strong>' + row.name + '</strong>: Round score ' + row.round_score + ', total ' + row.total_score + '</div>').join('');
+    });
+
+    const screenCues = new Map([
+      ['question-played', '/audio/question-played.mp3'],
+      ['round-finished', '/audio/round-finished.mp3'],
+      ['game-finished', '/audio/game-finished.mp3'],
+    ]);
+    socket.on('screen:cue', ({ cue }) => {
+      const url = screenCues.get(cue);
+      if (url) startMediaPlayback('audio', url, 'cue');
     });
 
     socket.on('game:finished', () => {
@@ -311,10 +321,10 @@
       latestDetailedLeaderboard = Array.isArray(detailedLeaderboard) ? detailedLeaderboard : [];
       latestRounds = Array.isArray(rounds) ? rounds : [];
 
-      leaderboardTitle.textContent = isFinal ? 'Финал' : 'Промежуточные итоги';
+      leaderboardTitle.textContent = isFinal ? 'Final Results' : 'Interim Results';
 
-      const roundHeaders = latestRounds.map((round, index) => '<th>Раунд ' + (index + 1) + '</th>').join('');
-      leaderboardHeadRow.innerHTML = '<th>Место</th><th>Игрок</th>' + roundHeaders + '<th>Итог</th>';
+      const roundHeaders = latestRounds.map((round, index) => '<th>Round ' + (index + 1) + '</th>').join('');
+      leaderboardHeadRow.innerHTML = '<th>Rank</th><th>Player</th>' + roundHeaders + '<th>Total</th>';
 
       const rowsToRender = latestDetailedLeaderboard.length ? latestDetailedLeaderboard : latestLeaderboard.map((row) => ({
         place: row.place,
@@ -330,7 +340,8 @@
           const scoreByRound = (row.byRound || []).find((item) => Number(item.roundId) === Number(round.id));
           return '<td>' + (scoreByRound ? scoreByRound.score : 0) + '</td>';
         }).join('');
-        tr.innerHTML = '<td>' + row.place + '</td><td>' + row.name + '</td>' + perRound + '<td><strong>' + row.score + '</strong></td>';
+        tr.innerHTML = '<td>' + row.place + '</td><td></td>' + perRound + '<td><strong>' + row.score + '</strong></td>';
+        tr.cells[1].textContent = row.name;
         leaderboardBody.appendChild(tr);
       });
 
@@ -461,9 +472,9 @@
 
       function showPlaybackError() {
         if (activeMediaPanel !== panel) return;
-        if (role === 'intro') {
+        if (role === 'intro' || role === 'cue') {
           stopMediaPlayback();
-          introTitle.hidden = false;
+          if (role === 'intro') introTitle.hidden = false;
           return;
         }
         retryAutoplay = null;
@@ -496,9 +507,9 @@
       };
       media.onerror = showPlaybackError;
       media.onended = () => {
-        if (role === 'intro') {
+        if (role === 'intro' || role === 'cue') {
           stopMediaPlayback();
-          introTitle.hidden = false;
+          if (role === 'intro') introTitle.hidden = false;
           return;
         }
         if (role !== 'question' || !pendingTimerAfterMedia) return;
@@ -506,7 +517,8 @@
         socket.emit('question:media:ended', { gameCode: game.code, questionId, role, mediaType });
       };
       panel.append(media, status);
-      const mediaSlot = role === 'intro' ? introScreen : (contentEl.querySelector('.question-media-slot') || contentEl);
+      const mediaSlot = role === 'intro' ? introScreen
+        : (role === 'cue' && screenState.showLeaderboard ? leaderboardBlock : (contentEl.querySelector('.question-media-slot') || contentEl));
       mediaSlot.appendChild(panel);
       activeMediaPanel = panel;
       media.src = mediaUrl;
