@@ -381,6 +381,70 @@ router.post("/admin/games/:id/edit", requireAdmin, async (req, res) => {
   res.redirect("/admin/dashboard");
 });
 
+router.post("/admin/games/:id/duplicate", requireAdmin, async (req, res, next) => {
+  try {
+    await ensureExtendedGameSchema();
+    const copied = await transaction(async (execute, select) => {
+      const [game] = await select("SELECT id, title, intro_video_url FROM games WHERE id = ?", [req.params.id]);
+      if (!game) return false;
+
+      const suffix = " (копия)";
+      const title = Array.from(game.title).slice(0, 100 - suffix.length).join("").trimEnd() + suffix;
+      let copy;
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const code = crypto.randomBytes(3).toString("hex").toUpperCase();
+        copy = await execute(
+          `INSERT INTO games (title, code, status, created_by, intro_video_url) VALUES (?, ?, 'draft', ?, ?)
+           ON CONFLICT(code) DO NOTHING`,
+          [title, code, req.session.user.id, game.intro_video_url]
+        );
+        if (copy.changes) break;
+      }
+      if (!copy.changes) throw new Error("Could not allocate a game code");
+      const gameId = copy.lastID;
+
+      const roundIds = new Map();
+      const rounds = await select("SELECT * FROM rounds WHERE game_id = ? ORDER BY sort_order, id", [game.id]);
+      for (const round of rounds) {
+        const inserted = await execute(
+          `INSERT INTO rounds (game_id, name, question_type, question_count, settings_json, sort_order, intro_video_url)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [gameId, round.name, round.question_type, round.question_count, round.settings_json, round.sort_order, round.intro_video_url]
+        );
+        roundIds.set(round.id, inserted.lastID);
+      }
+
+      const categoryIds = new Map();
+      const categories = await select("SELECT * FROM categories WHERE game_id = ? ORDER BY sort_order, id", [game.id]);
+      for (const category of categories) {
+        const roundId = roundIds.get(category.round_id);
+        if (!roundId) continue;
+        const inserted = await execute(
+          "INSERT INTO categories (game_id, round_id, name, sort_order) VALUES (?, ?, ?, ?)",
+          [gameId, roundId, category.name, category.sort_order]
+        );
+        categoryIds.set(category.id, inserted.lastID);
+      }
+
+      const questions = await select("SELECT * FROM questions WHERE game_id = ? ORDER BY sort_order, id", [game.id]);
+      for (const question of questions) {
+        await execute(
+          `INSERT INTO questions (game_id, round_id, category_id, type, title, payload_json, points, sort_order)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [gameId, roundIds.get(question.round_id) ?? null, categoryIds.get(question.category_id) ?? null,
+            question.type, question.title, question.payload_json, question.points, question.sort_order]
+        );
+      }
+      return true;
+    });
+
+    if (!copied) return res.status(404).render("error", { message: "Игра не найдена" });
+    return res.redirect("/admin/dashboard");
+  } catch (error) {
+    return next(error);
+  }
+});
+
 router.post("/admin/games/:id/delete", requireAdmin, async (req, res) => {
   await ensureExtendedGameSchema();
   const game = await get("SELECT id FROM games WHERE id = ?", [req.params.id]);

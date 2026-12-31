@@ -25,9 +25,9 @@ function get(sql, params = []) {
   });
 }
 
-function all(sql, params = []) {
+function all(sql, params = [], connection = db) {
   return new Promise((resolve, reject) => {
-    db.all(sql, params, (err, rows) => {
+    connection.all(sql, params, (err, rows) => {
       if (err) return reject(err);
       resolve(rows);
     });
@@ -40,7 +40,7 @@ async function transaction(work) {
   try {
     await execute("BEGIN IMMEDIATE");
     try {
-      const result = await work(execute);
+      const result = await work(execute, (sql, params) => all(sql, params, connection));
       await execute("COMMIT");
       return result;
     } catch (error) {

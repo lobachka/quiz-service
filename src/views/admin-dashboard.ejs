@@ -20,6 +20,9 @@
           <a href="/admin/games/<%= game.id %>/edit">Переименовать</a> |
           <a href="/game/<%= game.code %>">Экран</a> |
           <a href="/join/<%= game.code %>">Вход игроков</a>
+          <form method="post" action="/admin/games/<%= game.id %>/duplicate" style="display:inline">
+            <button type="submit" class="button-link game-duplicate-button">Дублировать игру</button>
+          </form>
           <form method="post" action="/admin/games/<%= game.id %>/delete" style="display:inline" onsubmit="return confirm('Удалить игру? Это действие нельзя отменить.');">
             <button type="submit" class="button-link">Удалить</button>
           </form>
